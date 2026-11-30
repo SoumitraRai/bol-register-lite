@@ -3,6 +3,8 @@
 **A voice-first visit register for India's ASHA and anganwadi workers.**
 After a home visit, the worker *speaks* the visit in Hindi or Hinglish. The app turns it into a structured record, reads it back aloud in Hindi with numbers spelled digit by digit, lets her correct any field by voice, warns about danger signs, and saves it.
 
+**▶ Live demo: https://soumitrarai.github.io/bol-register-lite/** (open in Chrome, allow the mic)
+
 > Scaler × Wispr Flow — *India Runs on Voice*, Round 2 · Healthcare access track
 
 **No API keys needed.** No backend, no build step, no npm install. It's a static folder.
@@ -18,13 +20,13 @@ Most of these workers are fluent speakers who find typing slow. **Bol-Register l
 ## How to run (30 seconds)
 
 ```bash
-git clone <your-repo-url> bol-register-lite
+git clone https://github.com/SoumitraRai/bol-register-lite.git
 cd bol-register-lite
 python3 -m http.server 8000
 ```
 
 Open **http://localhost:8000** in **Chrome or Edge** and allow the microphone.
-Or use the GitHub Pages link: `https://<your-username>.github.io/bol-register-lite/`
+Or just open the live app: **https://soumitrarai.github.io/bol-register-lite/**
 
 - Press **▶ डेमो चलाएँ / Run demo** to watch 3 scripted visits play out with spoken read-back. No microphone is needed.
 - Press the **big mic** to record a real visit in Hindi or Hinglish.
