@@ -53,6 +53,14 @@ export function speak(msg) {
   // Hindi + Hinglish modes speak Devanagari with a Hindi voice (Hindi voices mangle Roman text)
   const text = typeof msg === 'string' ? msg : l === 'en' ? pick(msg, 'en') : hindi ? msg.hi || msg.en : msg.en || msg.hi;
   if (!text) return Promise.resolve('done');
+  // Optional hook used only by the demo-video recorder (supplies real audio for headless Chrome).
+  if (typeof window !== 'undefined' && typeof window.__bolSpeakHook === 'function') {
+    return new Promise((resolve) => {
+      const finish = (how = 'done') => { if (pending === finish) pending = null; resolve(how); };
+      pending = finish;
+      Promise.resolve(window.__bolSpeakHook(msg, text)).then(() => finish(), () => finish());
+    });
+  }
   if (!hasTTS || FAST) {
     // no voice: show the text for a reading-length pause (still interruptible)
     return new Promise((resolve) => {
@@ -99,6 +107,7 @@ export function cancelSpeech() {
 // ---------- beep ----------
 let actx = null;
 export function beep(kind = 'start') {
+  if (typeof window !== 'undefined' && typeof window.__bolBeepHook === 'function') window.__bolBeepHook(kind);
   try {
     actx = actx || new (window.AudioContext || window.webkitAudioContext)();
     const o = actx.createOscillator();
