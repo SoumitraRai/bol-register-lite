@@ -6,6 +6,7 @@ export const RANGES = {
   bp_diastolic: [40, 140],
   weight_kg: [30, 150],
   hb_g_dl: [4, 18],
+  child_weight_kg: [1, 40], // not in the spec: child visits need their own range
 };
 
 const inRange = (v, [lo, hi]) => typeof v === 'number' && v >= lo && v <= hi;
@@ -26,7 +27,7 @@ export function validate(r) {
       r.bp_diastolic < r.bp_systolic;
     if (!ok) p.push({ field: 'bp', reason: 'invalid' });
   }
-  if (r.weight_kg != null && !inRange(r.weight_kg, RANGES.weight_kg)) p.push({ field: 'weight_kg', reason: 'invalid' });
+  if (r.weight_kg != null && !inRange(r.weight_kg, r.visit_type === 'CHILD' ? RANGES.child_weight_kg : RANGES.weight_kg)) p.push({ field: 'weight_kg', reason: 'invalid' });
   if (r.hb_g_dl != null && !inRange(r.hb_g_dl, RANGES.hb_g_dl)) p.push({ field: 'hb_g_dl', reason: 'invalid' });
   return p;
 }
@@ -48,11 +49,13 @@ const COMPLAINT_FLAGS = {
   'tez sar dard': 'tez sar dard (severe headache)',
 };
 
-/** Danger signs. BP ≥ 140 systolic OR ≥ 90 diastolic in pregnancy (standard ANC rule). */
+/**
+ * Danger signs. BP ≥ 140 systolic OR ≥ 90 diastolic (standard ANC rule). Applied to every adult visit,
+ * not only stated pregnancies: high BP after delivery (PNC) or with an unstated visit type is still dangerous.
+ */
 export function computeFlags(r) {
   const flags = [];
-  const pregnant = r.visit_type === 'ANC' || r.gestation_months != null;
-  if (pregnant && ((r.bp_systolic ?? 0) >= 140 || (r.bp_diastolic ?? 0) >= 90)) flags.push('BP zyada hai');
+  if (r.visit_type !== 'CHILD' && ((r.bp_systolic ?? 0) >= 140 || (r.bp_diastolic ?? 0) >= 90)) flags.push('BP zyada hai');
   if (r.hb_g_dl != null && r.hb_g_dl < 7) flags.push('khoon ki bahut kami');
   for (const c of r.complaints || []) if (COMPLAINT_FLAGS[c]) flags.push(COMPLAINT_FLAGS[c]);
   return [...new Set(flags)];

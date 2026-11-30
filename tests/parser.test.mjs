@@ -134,7 +134,7 @@ test('iron not mentioned → null (never guess)', () => {
 test('complaints, multiple + Devanagari + English', () => {
   assert.deepEqual(extractFields('pet dard aur bukhar, chakkar').complaints, ['pet dard', 'bukhar', 'chakkar']);
   assert.deepEqual(extractFields('सिर दर्द और सूजन').complaints, ['sar dard', 'sujan']);
-  assert.deepEqual(extractFields('blurred vision and fits').complaints, ['daure', 'dhundhla dikhna']);
+  assert.deepEqual(extractFields('blurred vision and fits').complaints, ['dhundhla dikhna', 'daure']);
 });
 test('severe headache beats plain headache; negated complaint dropped', () => {
   assert.deepEqual(extractFields('bahut tez sar dard').complaints, ['tez sar dard']);
@@ -265,6 +265,86 @@ test('flow: empty recognition asks to repeat; "ruko" stops', async () => {
   const b = await runScript(['ruko']);
   assert.equal(b.rec, null);
   assert.equal(b.flow.state, S.IDLE);
+});
+
+// ---- Regressions from code review ----
+test('review: "ruk" inside content is not a stop command', () => {
+  assert.equal(detectIntent('Sunita saat mahine, bleeding ruk gayi hai, BP 120 by 80'), null);
+  assert.equal(detectIntent('khoon aana ruk gaya'), null);
+  assert.equal(detectIntent('ruko'), 'stop');
+  assert.equal(detectIntent('ruko ruko, galat bola'), 'stop');
+  assert.equal(detectIntent('रुको'), 'stop');
+});
+test('review: "theek hai na" is yes; "nahi pata" is skip', () => {
+  assert.equal(detectIntent('ठीक है ना'), 'yes');
+  assert.equal(detectIntent('ना'), 'no');
+  assert.equal(detectIntent('nahi pata'), 'skip');
+});
+test('review: IFA polarity comes from the verb right after the keyword', () => {
+  assert.equal(extractFields('रेखा 8 महीने आयरन की गोली ली कोई परेशानी नहीं है').ifa_taken, true);
+  assert.equal(extractFields('आयरन ली कोई तकलीफ नहीं').ifa_taken, true);
+  assert.equal(parseCorrection('nahi, iron li hai').ifa_taken, true);
+  assert.equal(parseCorrection('नहीं आयरन ली थी').ifa_taken, true);
+  assert.equal(extractFields('iron ki goli nahi li').ifa_taken, false);
+});
+test('review: "N mahine ka bachcha" / "2 mahine se" are not pregnancy months', () => {
+  const c = parseVisit('Ramesh ka bachcha 6 mahine ka wajan 7 kilo');
+  assert.equal(c.gestation_months, null);
+  assert.equal(c.visit_type, 'CHILD');
+  assert.equal(c.weight_kg, 7);
+  assert.deepEqual(validate(c), []);
+  assert.equal(parseVisit('Sunita 2 mahine se bukhar hai').gestation_months, null);
+  assert.equal(parseVisit('Sunita saat mahine ki garbhvati').gestation_months, 7);
+});
+test('review: severe-headache phrasings raise the flag', () => {
+  for (const t of ['सिर में तेज दर्द है', 'सिर में बहुत दर्द', 'Sunita ko sar me tez dard', 'तेज सिरदर्द', 'sar dard tez hai']) {
+    assert.deepEqual(extractFields(t).complaints, ['tez sar dard'], t);
+  }
+});
+test('review: complaint negation before the word and across "ya" lists', () => {
+  assert.equal(extractFields('bukhar ya sar dard nahi hai').complaints, undefined);
+  assert.equal(extractFields('na bukhar hai na sar dard').complaints, undefined);
+  assert.equal(extractFields('कोई ब्लीडिंग नहीं').complaints, undefined);
+  assert.deepEqual(extractFields('goli nahi li sar dard hai').complaints, ['sar dard']);
+});
+test('review: high BP flagged even when pregnancy not stated; not for child visits', () => {
+  assert.deepEqual(computeFlags(parseVisit('Rekha BP 160 by 110')), ['BP zyada hai']);
+  assert.deepEqual(computeFlags({ ...parseVisit('Rekha BP 160 by 110'), visit_type: 'CHILD' }), []);
+});
+test('review: BP scan stops at a comma; "ke saath" is not 60', () => {
+  const f = extractFields('BP ek sau bees, saat mahine');
+  assert.equal(f.bp_diastolic, null);
+  assert.equal(f.gestation_months, 7);
+  assert.equal(extractFields('bp normal hai pati ke saath aayi').bp_systolic, undefined);
+});
+test('review: name skips "main / aaj"', () => {
+  assert.equal(extractName('मैं आज सुनीता के घर गई'), 'सुनीता');
+});
+test('flow: complaint correction adds, never wipes the bleeding flag; "X nahi hai" removes X', async () => {
+  const a = await runScript(['Sunita saat mahine, khoon aana, sujan', 'sar dard bhi hai', 'haan']);
+  assert.deepEqual(a.rec.complaints, ['khoon aana', 'sujan', 'sar dard']);
+  assert.ok(a.rec.flags.includes('khoon aana (bleeding)'));
+  const b = await runScript(['Sunita saat mahine, sujan, bukhar', 'bukhar nahi hai', 'haan']);
+  assert.deepEqual(b.rec.complaints, ['sujan']);
+});
+test('flow: total silence returns to idle and saves nothing', async () => {
+  const saved = [];
+  const flow = new VisitFlow({ speak: async () => {}, listen: async () => '', save: async (r) => saved.push(r) });
+  assert.equal(await flow.run(), null);
+  assert.equal(saved.length, 0);
+  assert.equal(flow.state, S.IDLE);
+});
+test('flow: a mic tap during read-back skips the rest and goes to listening', async () => {
+  const said = [];
+  const q = ['Sunita, saat mahine, BP 120 by 80, wajan 55, hb 11', 'haan'];
+  const flow = new VisitFlow({
+    speak: async (m) => { said.push(m.en); return m.en.startsWith('saat') ? 'interrupted' : 'done'; },
+    listen: async () => q.shift() ?? 'haan',
+    save: async () => {},
+  });
+  const rec = await flow.run();
+  assert.equal(rec.confirmed_by_voice, true);
+  assert.ok(!said.some((s) => s.startsWith('Wajan')), 'rest of read-back skipped');
 });
 
 let pass = 0;

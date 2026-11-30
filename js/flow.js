@@ -1,6 +1,6 @@
 // Conversation state machine. DOM-free: all I/O goes through the injected `io` object,
 // so the live mic path and the scripted demo run through exactly the same logic.
-import { parseVisit, parseCorrection, parseFieldAnswer, detectIntent, EMPTY_RECORD } from './parser.js';
+import { parseVisit, parseCorrection, parseFieldAnswer, detectIntent, negatedComplaints, EMPTY_RECORD } from './parser.js';
 import { validate, computeFlags, FLAG_TEXT } from './validate.js';
 
 export const S = Object.freeze({
@@ -24,6 +24,7 @@ export const P = {
   yesNo: { en: 'Haan ya nahi boliye. Sahi hai?', hi: 'हाँ या नहीं बोलिए। सही है?' },
   saved: { en: 'Visit save ho gaya.', hi: 'विज़िट सेव हो गया।' },
   stopped: { en: 'Theek hai, ruk gaye.', hi: 'ठीक है, रुक गए।' },
+  noVoice: { en: 'Koi awaaz nahi aayi. Mic dabakar dobara shuru kijiye.', hi: 'कोई आवाज़ नहीं आई। माइक दबाकर दोबारा शुरू कीजिए।' },
   leftBlank: { en: 'Theek hai, ise khaali chhod rahe hain.', hi: 'ठीक है, इसे खाली छोड़ रहे हैं।' },
   sahiHai: { en: 'Sahi hai?', hi: 'सही है?' },
 };
@@ -164,11 +165,13 @@ export class VisitFlow {
     this.aborted = true;
   }
 
+  /** Speak; returns 'interrupted' if the worker tapped the mic to cut it off. */
   async say(msg) {
     if (this.aborted) throw new Abort();
     this.io.onPrompt?.(msg);
-    await this.io.speak(msg);
+    const r = await this.io.speak(msg);
     if (this.aborted) throw new Abort();
+    return r;
   }
 
   async hear() {
@@ -217,6 +220,11 @@ export class VisitFlow {
     this.setState(S.LISTENING_VISIT);
     await this.say(P.askVisit);
     let text = await this.hearClear();
+    if (!text) {
+      await this.say(P.noVoice);
+      this.setState(S.IDLE);
+      return null;
+    }
     text = text.replace(/^\s*(naya visit|नया विज़िट|नया विजिट)[\s,]*/i, '');
 
     this.setState(S.PARSING);
@@ -234,14 +242,15 @@ export class VisitFlow {
       await this.readback(only);
       this.setState(S.AWAIT_CONFIRM);
       const ans = await this.hearClear();
-      let corr = parseCorrection(ans);
+      if (!ans) break; // silence: save what we have, unconfirmed
+      let corr = this.correctionFrom(ans);
       if (!Object.keys(corr).length) {
         const intent = detectIntent(ans);
         if (intent === 'yes') { confirmed = true; break; }
         if (intent === 'skip') break;
         if (intent === 'no') {
           await this.say(P.whichWrong);
-          corr = parseCorrection(await this.hearClear());
+          corr = this.correctionFrom(await this.hearClear());
           if (!Object.keys(corr).length) { await this.say(P.notUnderstood); only = null; continue; }
         } else {
           only = []; // just ask "Sahi hai?" again
@@ -257,6 +266,14 @@ export class VisitFlow {
       await this.fixProblems(only);
     }
     this.record.confirmed_by_voice = confirmed;
+
+    const r = this.record;
+    const hasData = r.beneficiary_name || ['gestation_months', 'bp_systolic', 'weight_kg', 'hb_g_dl', 'ifa_taken'].some((k) => r[k] != null) || r.complaints.length;
+    if (!hasData) {
+      await this.say(P.noVoice);
+      this.setState(S.IDLE);
+      return null;
+    }
 
     this.setState(S.FLAGS);
     this.record.flags = computeFlags(this.record);
@@ -274,10 +291,23 @@ export class VisitFlow {
     return { ...this.record };
   }
 
+  /** Correction from an answer. Complaints are merged (added), and "X nahi hai" removes X. */
+  correctionFrom(ans) {
+    const corr = parseCorrection(ans);
+    const before = this.record.complaints || [];
+    const removed = negatedComplaints(ans).filter((c) => before.includes(c));
+    if (corr.complaints || removed.length) {
+      const merged = [...new Set([...before, ...(corr.complaints || [])])].filter((c) => !removed.includes(c));
+      corr.complaints = merged;
+    }
+    return corr;
+  }
+
   async readback(fields) {
     for (const seg of buildReadback(this.record, fields)) {
       this.io.onHighlight?.(seg.field);
-      await this.say(seg);
+      // a mic tap cuts off the whole read-back and goes straight to listening
+      if ((await this.say(seg)) === 'interrupted') break;
     }
     this.io.onHighlight?.(null);
   }

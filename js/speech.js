@@ -30,30 +30,39 @@ export const voiceInfo = () => ({ name: voice?.name || null, lang: voice?.lang |
 
 let pending = null; // resolver of the utterance currently playing
 let keep = null; // Chrome GC workaround: keep a reference to the live utterance
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Speak {hi, en}. Uses Devanagari text with a Hindi voice, Hinglish otherwise. Resolves when done or cancelled. */
+/**
+ * Speak {hi, en}. Uses Devanagari text with a Hindi voice, Hinglish otherwise.
+ * Resolves 'done' when finished, or 'interrupted' if cancelSpeech() cut it off.
+ */
 export function speak(msg) {
   const text = typeof msg === 'string' ? msg : (hindi && msg.hi) || msg.en || msg.hi;
-  if (!text) return Promise.resolve();
-  if (!hasTTS || FAST) return wait(FAST ? 30 : Math.min(4000, 400 + text.length * 55));
+  if (!text) return Promise.resolve('done');
+  if (!hasTTS || FAST) {
+    // no voice: show the text for a reading-length pause (still interruptible)
+    return new Promise((resolve) => {
+      const finish = (how = 'done') => { clearTimeout(t); if (pending === finish) pending = null; resolve(how); };
+      const t = setTimeout(finish, FAST ? 30 : Math.min(4000, 400 + text.length * 55));
+      pending = finish;
+    });
+  }
   return new Promise((resolve) => {
     const u = new SpeechSynthesisUtterance(text);
     if (voice) u.voice = voice;
     u.lang = voice?.lang || 'hi-IN';
     u.rate = 0.95;
     let finished = false;
-    const finish = () => {
+    const finish = (how = 'done') => {
       if (finished) return;
       finished = true;
       clearTimeout(t);
       if (pending === finish) pending = null;
-      resolve();
+      resolve(how);
     };
     // safety net: Chrome sometimes never fires onend
     const t = setTimeout(finish, 3000 + text.length * 120);
-    u.onend = finish;
-    u.onerror = finish;
+    u.onend = () => finish();
+    u.onerror = () => finish();
     pending = finish;
     keep = u;
     speechSynthesis.speak(u);
@@ -69,7 +78,7 @@ export function cancelSpeech() {
   if (hasTTS) speechSynthesis.cancel();
   const p = pending;
   pending = null;
-  p?.();
+  p?.('interrupted');
 }
 
 // ---------- beep ----------
@@ -99,34 +108,43 @@ let rec = null;
  * Listen once in hi-IN. Resolves with the final transcript ('' on silence / no-speech / network hiccup).
  * Rejects with Error('mic-denied') if the microphone permission is refused.
  */
-export function listen({ onInterim, lang = 'hi-IN', maxMs = 12000 } = {}) {
+const IS_ANDROID = typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent);
+
+export function listen({ onInterim, lang = 'hi-IN', maxMs = 25000, pauseMs = 2200, firstMs = 9000 } = {}) {
   if (!SR) return Promise.reject(new Error('no-recognition'));
   return new Promise((resolve, reject) => {
     const r = new SR();
     rec = r;
     r.lang = lang;
     r.interimResults = true;
-    r.continuous = false;
+    // continuous so a natural pause ("Sunita Devi… saat mahine…") doesn't end the turn;
+    // we stop ourselves after `pauseMs` of silence once she has started speaking.
+    r.continuous = !IS_ANDROID;
     r.maxAlternatives = 1;
     let finalText = '';
     let interim = '';
     let denied = false;
     const timer = setTimeout(() => r.stop(), maxMs);
+    let quiet = setTimeout(() => r.stop(), firstMs); // nothing said at all
     r.onstart = () => beep('start');
     r.onresult = (e) => {
+      finalText = '';
       interim = '';
-      for (let i = e.resultIndex; i < e.results.length; i++) {
+      for (let i = 0; i < e.results.length; i++) {
         const res = e.results[i];
         if (res.isFinal) finalText += res[0].transcript + ' ';
         else interim += res[0].transcript;
       }
       onInterim?.((finalText + interim).trim());
+      clearTimeout(quiet);
+      quiet = setTimeout(() => r.stop(), pauseMs);
     };
     r.onerror = (e) => {
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') denied = true;
     };
     r.onend = () => {
       clearTimeout(timer);
+      clearTimeout(quiet);
       beep('stop');
       if (rec === r) rec = null;
       if (denied) reject(new Error('mic-denied'));
@@ -136,6 +154,7 @@ export function listen({ onInterim, lang = 'hi-IN', maxMs = 12000 } = {}) {
       r.start();
     } catch (err) {
       clearTimeout(timer);
+      clearTimeout(quiet);
       reject(err);
     }
   });

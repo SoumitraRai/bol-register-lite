@@ -82,7 +82,7 @@ The rule is: **only fill what was said. Never guess. Unknown = null.**
 
 ### Danger flags
 
-- Pregnant (ANC, or months mentioned) **and** BP ≥ 140 systolic **or** ≥ 90 diastolic → **BP zyada hai**
+- Any adult visit (ANC, PNC or type not stated; not CHILD) with BP ≥ 140 systolic **or** ≥ 90 diastolic → **BP zyada hai**
 - Hb < 7 → **khoon ki bahut kami**
 - Bleeding, fits, blurred vision or severe headache → named flag
 
@@ -109,7 +109,12 @@ When no Hindi voice is installed, the read-back uses the Hinglish text with the 
 
 - **The high-BP rule uses OR (≥140 *or* ≥90).** This is the clinical gestational-hypertension threshold. Because of it, the "misheard" BP in demo visit 2 is `ek sau tees by assi` (130/80, normal). The voice correction to `ek sau chalees by nabbe` (140/90) then raises the flag. A misheard 130/90 would already have been flagged.
 - **Read-back is spoken in Devanagari when a Hindi voice exists** (`बीपी एक, तीन, शून्य …`), because Hindi voices mispronounce romanised text. The screen shows the Hinglish line underneath.
-- **"Ruko" works whenever the app is listening.** The app doesn't listen while it is talking, to avoid hearing its own voice. To cut off speech, tap the mic.
+- **"Ruko" works whenever the app is listening**, as a command (said alone or at the start). "Bleeding ruk gayi" is treated as content, not as stop. The app doesn't listen while it is talking, to avoid hearing its own voice. To cut off speech, tap the mic: this skips the rest of the read-back and goes straight to "Sahi hai?" listening.
+- **High BP is flagged for every adult visit, not only stated pregnancies.** 160/110 after delivery, or with no visit type said, is still dangerous. Child visits are excluded.
+- **Child visits** (`bachcha`, `shishu`) don't treat "6 mahine ka" as pregnancy months, and use a 1–40 kg weight range instead of 30–150.
+- **Complaint corrections add, they don't replace.** "Sar dard bhi hai" adds a complaint. "Bukhar nahi hai" removes one. A danger flag like bleeding can't be wiped out by a correction about something else.
+- **Listening waits through pauses.** On desktop, Chrome listens continuously and stops after about 2 seconds of silence, so "Sunita Devi… saat mahine…" isn't cut off. Android Chrome keeps single-utterance mode because its continuous mode duplicates text.
+- **Silence never saves an empty record.** If nothing is heard after 3 tries, the app goes back to idle.
 - **"Naya visit" by voice** works right after a save: the app listens once for it. From idle, tap the mic.
 - **Simple name rule:** the name is the first words before a comma, field keyword or number, title-cased, up to 3 words. A surname that is also a number word (for example "Das") gets cut off.
 - After 2 failed retries a field is saved as missing, with a spoken note, instead of looping forever.
@@ -132,7 +137,7 @@ Repo **Settings → Pages → Build and deployment → Source: Deploy from a bra
 ```
 index.html  css/style.css
 js/app.js  js/parser.js  js/validate.js  js/flow.js  js/speech.js  js/storage.js
-tests/parser.test.mjs   (39 cases, node:assert only)
+tests/parser.test.mjs   (51 cases, node:assert only)
 ```
 
 ## License

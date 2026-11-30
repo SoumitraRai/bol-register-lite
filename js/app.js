@@ -1,6 +1,6 @@
 // UI wiring: tabs, mic button, demo mode, supervisor list, CSV, optional Gemini fallback.
 import { VisitFlow, S } from './flow.js';
-import { detectIntent } from './parser.js';
+import { detectIntent, extractFields } from './parser.js';
 import * as speech from './speech.js';
 import { loadVisits, saveVisit, clearVisits, sortForSupervisor, toCSV } from './storage.js';
 
@@ -149,7 +149,9 @@ async function liveListen() {
   }
 }
 
+let pendingTyped = null;
 function typedListen() {
+  if (pendingTyped != null) { const t = pendingTyped; pendingTyped = null; return Promise.resolve(t); }
   setMicMode('listening');
   setStatus('⌨️ नीचे लिखिए', 'Type the reply in Settings → “Try typing”');
   return new Promise((res) => {
@@ -159,6 +161,7 @@ function typedListen() {
 
 function ioListen() {
   if (demoRunning) return demoListen();
+  if (pendingTyped != null) return typedListen();
   if (typingMode || !speech.hasRecognition) return typedListen();
   return liveListen();
 }
@@ -192,7 +195,10 @@ async function geminiEnhance(rec, text) {
     if (out.beneficiary_name == null && typeof j.beneficiary_name === 'string' && j.beneficiary_name.trim()) out.beneficiary_name = j.beneficiary_name.trim();
     if (out.visit_type == null && ['ANC', 'PNC', 'CHILD'].includes(j.visit_type)) out.visit_type = j.visit_type;
     if (out.ifa_taken == null && typeof j.ifa_taken === 'boolean') out.ifa_taken = j.ifa_taken;
-    if (!out.complaints.length && Array.isArray(j.complaints)) out.complaints = j.complaints.filter((c) => typeof c === 'string').slice(0, 8);
+    if (!out.complaints.length && Array.isArray(j.complaints)) {
+      // canonicalise through the rule parser so danger flags still fire
+      out.complaints = extractFields(j.complaints.filter((c) => typeof c === 'string').join(', ')).complaints || [];
+    }
     return out;
   } catch (e) {
     console.warn('Gemini fallback failed, using rule parser only', e);
@@ -207,7 +213,7 @@ const io = {
     el.promptHi.textContent = msg.hi || msg.en;
     el.promptEn.textContent = msg.hi ? msg.en : '';
     setMicMode('speaking');
-    try { await speech.speak(msg); } finally { setMicMode(null); }
+    try { return await speech.speak(msg); } finally { setMicMode(null); }
   },
   listen: ioListen,
   onState(s, detail) {
@@ -220,7 +226,15 @@ const io = {
   onHighlight: (f) => { highlight(f); el.flags.classList.toggle('reading', f === 'flags'); },
   onTranscript: (t) => { el.transcriptBox.hidden = false; el.transcript.textContent = t || '(…)'; },
   onAsk: markAsking,
-  async save(rec) { saveVisit(rec); updateCount(); },
+  async save(rec) {
+    try {
+      saveVisit(rec);
+    } catch (e) {
+      showBanner('⚠️ सेव नहीं हुआ — फ़ोन की स्टोरेज भरी है या प्राइवेट मोड है।', `Could not save on this device (${e.name}). Free up storage or leave private browsing.`);
+      throw e;
+    }
+    updateCount();
+  },
   enhance: geminiEnhance,
 };
 const flow = new VisitFlow(io);
@@ -332,7 +346,7 @@ $('#typeForm').onsubmit = (e) => {
   $('#typeInput').value = '';
   if (typedResolver) return typedResolver(v);
   if (speech.isListening()) { injected = v; return speech.stopListening(); }
-  if (running) return;
+  if (running) { pendingTyped = v; speech.cancelSpeech(); return; }
   typingMode = true;
   const first = v;
   // first typed line answers the opening question

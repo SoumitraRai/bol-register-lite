@@ -244,6 +244,7 @@ function groupNumbers(tk) {
   let i = 0;
   while (i < tk.length) {
     if (tk[i] === ',') { out.push({ t: 'sep', w: ',' }); i++; continue; }
+    if ((tk[i] === 'saath' || tk[i] === 'sath') && (tk[i - 1] === 'ke' || tk[i - 1] === 'के')) { out.push({ t: 'w', w: tk[i] }); i++; continue; }
     const r = readNumber(tk, i);
     if (r && r.end > i) { out.push({ t: 'num', v: r.value }); i = r.end; continue; }
     out.push({ t: 'w', w: tk[i] });
@@ -269,6 +270,8 @@ const K = {
   neg: set('nahi', 'nahin', 'nai', 'nhi', 'na', 'no', 'not', 'band', 'nahee', 'नहीं', 'नही', 'ना', 'बंद', 'never'),
   pos: set('li', 'le', 'liya', 'lee', 'leti', 'kha', 'khayi', 'khaayi', 'khai', 'khaa', 'khati', 'rahi', 'raha', 'haan', 'ha', 'yes', 'taken', 'takes', 'ली', 'ले', 'लिया', 'लेती', 'खा', 'खाई', 'खायी', 'खाती', 'रही', 'हां'),
   name: set('naam', 'name', 'नाम'),
+  duration: set('ka', 'ki', 'ke', 'se', 'sey', 'pehle', 'pahle', 'का', 'की', 'के', 'से', 'पहले'),
+  ifaStop: set('koi', 'aur', 'lekin', 'par', 'but', 'and', 'कोई', 'और', 'लेकिन', 'पर'),
   child: set('bachcha', 'baccha', 'bacha', 'bachche', 'bacche', 'bachchi', 'shishu', 'child', 'baby', 'newborn', 'navjaat', 'बच्चा', 'बच्चे', 'बच्ची', 'शिशु', 'नवजात'),
   anc: set('anc', 'garbhvati', 'garbhavati', 'pregnant', 'pregnancy', 'गर्भवती'),
 };
@@ -276,7 +279,10 @@ const PNC_PHRASES = ['pnc', 'prasav ke baad', 'delivery ke baad', 'delivery ho g
 
 // canonical complaint → spoken variants (most specific first)
 const COMPLAINTS = [
-  ['tez sar dard', ['tez sar dard', 'tej sar dard', 'tez sir dard', 'tej sir dard', 'bahut sar dard', 'bahut tez sar dard', 'bahut sir dard', 'severe headache', 'तेज सिर दर्द', 'तेज सर दर्द', 'बहुत सिर दर्द', 'बहुत सर दर्द', 'बहुत तेज सिर दर्द']],
+  ['tez sar dard', ['tez sar dard', 'tej sar dard', 'tez sir dard', 'tej sir dard', 'bahut sar dard', 'bahut tez sar dard', 'bahut sir dard', 'severe headache', 'तेज सिर दर्द', 'तेज सर दर्द', 'बहुत सिर दर्द', 'बहुत सर दर्द', 'बहुत तेज सिर दर्द',
+    'sar me tez dard', 'sar mein tez dard', 'sir me tez dard', 'sir mein tez dard', 'sar me bahut dard', 'sir me bahut dard', 'sar mein bahut dard',
+    'sar dard tez', 'sir dard tez', 'sar dard bahut', 'sir dard bahut', 'tez sirdard', 'tez sardard', 'bahut sirdard',
+    'सिर में तेज दर्द', 'सिर में बहुत दर्द', 'सर में तेज दर्द', 'सर में बहुत दर्द', 'तेज सिरदर्द', 'बहुत सिरदर्द', 'सिर दर्द तेज', 'सिर दर्द बहुत', 'सिरदर्द तेज']],
   ['sar dard', ['sar dard', 'sir dard', 'sardard', 'sirdard', 'sar me dard', 'sar mein dard', 'headache', 'सिर दर्द', 'सर दर्द', 'सिरदर्द', 'सिर में दर्द']],
   ['pet dard', ['pet dard', 'pet me dard', 'pet mein dard', 'pet main dard', 'stomach pain', 'abdominal pain', 'पेट दर्द', 'पेट में दर्द']],
   ['khoon aana', ['khoon aana', 'khoon aa', 'khoon aaya', 'khoon aa raha', 'khun aana', 'khoon beh', 'khoon bah', 'bleeding', 'खून आना', 'खून आ', 'खून आया', 'खून बह', 'रक्तस्राव', 'ब्लीडिंग']],
@@ -302,21 +308,42 @@ function containsPhrase(tk, phrase) {
   return false;
 }
 
-function extractComplaints(tk) {
-  const found = [];
-  const used = new Set();
-  for (const [canon, variants] of COMPLAINTS) {
-    for (let i = 0; i < tk.length; i++) {
-      if (used.has(i)) continue;
+const LIST_JOIN = set('ya', 'aur', 'or', 'and', 'या', 'और', 'na', 'ना');
+
+/** Returns { found: canon[], negated: canon[] } in spoken order. */
+function scanComplaints(tk) {
+  const hits = [];
+  for (let i = 0; i < tk.length; i++) {
+    let hit = null;
+    for (const [canon, variants] of COMPLAINTS) {
       const v = variants.find((p) => matchAt(tk, i, p));
-      if (!v) continue;
-      const after = tk.slice(i + v.length, i + v.length + 2);
-      for (let k = 0; k < v.length; k++) used.add(i + k);
-      if (after.some((w) => K.neg.has(w))) continue; // "bukhar nahi hai"
-      if (!found.includes(canon)) found.push(canon);
+      if (v) { hit = { canon, i, end: i + v.length }; break; }
     }
+    if (!hit) continue;
+    const after = tk.slice(hit.end, hit.end + 2);
+    hit.neg = after.some((w) => K.neg.has(w)) || K.neg.has(tk[i - 1]); // "bukhar nahi", "na bukhar"
+    hits.push(hit);
+    i = hit.end - 1;
   }
-  return found;
+  // "bukhar ya sar dard nahi hai" → both negated
+  for (let h = hits.length - 2; h >= 0; h--) {
+    const a = hits[h];
+    const b = hits[h + 1];
+    if (b.neg && b.i === a.end + 1 && LIST_JOIN.has(tk[a.end])) a.neg = true;
+  }
+  const found = [];
+  const negated = [];
+  for (const h of hits) {
+    const list = h.neg ? negated : found;
+    if (!list.includes(h.canon)) list.push(h.canon);
+  }
+  return { found: found.filter((c) => !negated.includes(c)), negated };
+}
+const extractComplaints = (tk) => scanComplaints(tk).found;
+
+/** Complaints explicitly denied ("khoon aana nahi hai") — used to remove them in corrections. */
+export function negatedComplaints(text) {
+  return scanComplaints(tokenize(text)).negated;
 }
 
 /** Window after index i: items until a separator-free stop (another field keyword). */
@@ -349,6 +376,7 @@ export function extractFields(text) {
     for (let k = i + 1; k < items.length && k <= i + 9 && nums.length < 2; k++) {
       const x = items[k];
       if (x.t === 'num') { nums.push({ v: x.v, label, k }); label = null; }
+      else if (x.t === 'sep' && nums.length) break;
       else if (x.t === 'w') {
         if (K.up.has(x.w)) label = 'up';
         else if (K.down.has(x.w)) label = 'down';
@@ -375,10 +403,15 @@ export function extractFields(text) {
     }
   }
 
-  // months: "<num> mahine" (or "mahine <num>")
-  for (let i = 0; i < items.length; i++) {
+  // months: "<num> mahine" (or "mahine <num>") — but "6 mahine ka bachcha", "2 mahine se bukhar" are durations
+  const childVisit = tk.some((w) => K.child.has(w)) && !tk.some((w) => K.anc.has(w));
+  for (let i = 0; i < items.length && !childVisit; i++) {
     const it = items[i];
     if (it.t !== 'w' || !K.months.has(it.w)) continue;
+    const follow = items[i + 1];
+    const after2 = items[i + 2];
+    const pregnancyNext = after2 && after2.t === 'w' && K.anc.has(after2.w); // "saat mahine ki garbhvati"
+    if (follow && follow.t === 'w' && K.duration.has(follow.w) && !pregnancyNext) continue;
     const prev = items[i - 1];
     const next = items[i + 1];
     if (prev && prev.t === 'num' && !claimed.has(i - 1)) { out.gestation_months = prev.v; claimed.add(i - 1); break; }
@@ -417,20 +450,15 @@ export function extractFields(text) {
   for (let i = 0; i < items.length && out.ifa_taken === undefined; i++) {
     const it = items[i];
     if (it.t !== 'w' || !K.ifa.has(it.w)) continue;
-    let neg = false;
-    let pos = false;
+    // polarity = first yes/no word of the verb phrase after the keyword ("goli li, koi pareshani nahi" → true)
     for (let k = i + 1; k < items.length && k <= i + 6; k++) {
       const x = items[k];
       if (x.t === 'sep') break;
-      if (x.t === 'w' && isFieldWord(x.w) && !K.ifa.has(x.w)) break;
-      if (x.t === 'w' && K.neg.has(x.w)) neg = true;
-      if (x.t === 'w' && K.pos.has(x.w)) pos = true;
+      if (x.t !== 'w') continue;
+      if ((isFieldWord(x.w) && !K.ifa.has(x.w)) || K.ifaStop.has(x.w)) break;
+      if (K.neg.has(x.w)) { out.ifa_taken = false; break; }
+      if (K.pos.has(x.w)) { out.ifa_taken = true; break; }
     }
-    // "nahi li iron" — negation just before the keyword
-    const before = items[i - 1];
-    if (before && before.t === 'w' && K.neg.has(before.w)) neg = true;
-    if (neg) out.ifa_taken = false;
-    else if (pos) out.ifa_taken = true;
   }
 
   const complaints = extractComplaints(tk);
@@ -446,7 +474,7 @@ export function extractFields(text) {
 
 // ---------- names ----------
 
-const NAME_LEAD = set('naam', 'name', 'नाम', 'naya', 'visit', 'नया', 'विजिट', 'patient', 'beneficiary', 'mahila', 'महिला', 'unka', 'inka', 'उनका', 'इनका', 'ka', 'hai', 'का', 'है', 'galat', 'गलत', 'nahi', 'नहीं', 'sahi', 'सही', 'aaj', 'आज');
+const NAME_LEAD = set('naam', 'name', 'नाम', 'naya', 'visit', 'नया', 'विजिट', 'patient', 'beneficiary', 'mahila', 'महिला', 'unka', 'inka', 'उनका', 'इनका', 'ka', 'hai', 'का', 'है', 'galat', 'गलत', 'nahi', 'नहीं', 'sahi', 'सही', 'aaj', 'आज', 'main', 'mai', 'maine', 'मैं', 'मैंने', 'मै', 'पेशेंट', 'मरीज', 'marij', 'mareez');
 const NAME_STOP = set('ji', 'जी', 'ke', 'ki', 'ka', 'ko', 'ne', 'hai', 'ghar', 'se', 'aur', 'ka', 'के', 'की', 'का', 'को', 'ने', 'है', 'घर', 'से', 'और', 'thi', 'hain', 'हैं');
 
 const titleCase = (w) => (/^[a-z]/.test(w) ? w[0].toUpperCase() + w.slice(1) : w);
@@ -542,14 +570,21 @@ export function parseFieldAnswer(field, text) {
   return pick(extractFields(hinted)) || {};
 }
 
+const STOP_START = ['ruko', 'rukiye', 'ruk jao', 'stop', 'रुको', 'रुकिए', 'रुक जाओ'];
+
 /** yes | no | skip | stop | new | null */
 export function detectIntent(text) {
   const tk = tokenize(text).filter((t) => t !== ',');
   const has = (list) => list.some((p) => containsPhrase(tk, tokenize(p)));
   if (has(['naya visit', 'new visit', 'नया विजिट', 'नया विज़िट', 'agla visit', 'naya'])) return 'new';
-  if (has(['ruko', 'ruk jao', 'ruk', 'rukiye', 'stop', 'रुको', 'रुक', 'रुकिए', 'रुक जाओ'])) return 'stop';
-  if (has(['chhod do', 'chod do', 'chhodo', 'chodo', 'chhod', 'skip', 'छोड़ दो', 'छोड़ो', 'छोड़', 'pata nahi', 'पता नहीं', 'aage badho'])) return 'skip';
-  if (has(['nahi', 'nahin', 'nai', 'nhi', 'no', 'galat', 'wrong', 'नहीं', 'नही', 'गलत', 'ना'])) return 'no';
-  if (has(['haan', 'ha', 'han', 'haa', 'haanji', 'sahi', 'theek', 'thik', 'thick', 'correct', 'yes', 'save', 'ok', 'okay', 'bilkul', 'हां', 'हा', 'सही', 'ठीक', 'जी', 'बिल्कुल', 'सेव', 'ओके', 'करेक्ट'])) return 'yes';
+  // "ruko" only as a command (short, or at the start) — "bleeding ruk gayi" is content, not a command
+  const startsStop = STOP_START.some((p) => matchAt(tk, 0, tokenize(p)));
+  if (startsStop || (tk.length <= 3 && has(STOP_START))) return 'stop';
+  if (has(['chhod do', 'chod do', 'chhodo', 'chodo', 'skip', 'छोड़ दो', 'छोड़ो', 'pata nahi', 'पता नहीं', 'nahi pata', 'नहीं पता', 'malum nahi', 'मालूम नहीं', 'aage badho'])) return 'skip';
+  const yes = has(['haan', 'ha', 'han', 'haa', 'haanji', 'sahi', 'theek', 'thik', 'thick', 'correct', 'yes', 'save', 'ok', 'okay', 'bilkul', 'हां', 'हा', 'सही', 'ठीक', 'जी', 'बिल्कुल', 'सेव', 'ओके', 'करेक्ट']);
+  if (has(['nahi', 'nahin', 'nai', 'nhi', 'no', 'galat', 'wrong', 'नहीं', 'नही', 'गलत'])) return 'no';
+  // "ना" alone is no; as a tag ("theek hai na") it is not
+  if (!yes && has(['na', 'ना'])) return 'no';
+  if (yes) return 'yes';
   return null;
 }
