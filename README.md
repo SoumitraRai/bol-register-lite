@@ -39,6 +39,18 @@ Run the tests (Node 18+, zero dependencies):
 node tests/parser.test.mjs
 ```
 
+## Languages
+
+On first launch the app asks you to pick a language, and you can switch any time with the **🌐 button at the top**. The choice is remembered on the device.
+
+| Choice | Screen | Spoken prompts / read-back | Speech recognition |
+|---|---|---|---|
+| **हिन्दी** | Devanagari, with small English hints | Hindi (Devanagari text, `hi-IN` voice) | `hi-IN` (handles Hindi + Hinglish) |
+| **Hinglish** | Hindi in Roman letters | Hindi voice | `hi-IN` |
+| **English** | English | English (`en-IN` voice): "BP one-three-zero by nine-zero" | `en-IN` |
+
+The demo script follows the language too: Devanagari speech in Hindi mode, romanised in Hinglish, English in English. The same parser handles all three.
+
 ## The voice flow
 
 ```
@@ -105,7 +117,7 @@ When no Hindi voice is installed, the read-back uses the Hinglish text with the 
 - **`js/flow.js`**: a DOM-free conversation state machine. All I/O goes through an injected `io` object, so the live mic, the typed input, the demo and the Node tests all run **the same code**. It also builds the digit-by-digit read-back.
 - **`js/validate.js`**: range checks (months 1–9, systolic 70–220, diastolic 40–140 and below systolic, weight 30–150, Hb 4–18) and danger flags.
 - **`js/speech.js`**: feature-detected wrappers for `SpeechRecognition` (`hi-IN`, interim results), `speechSynthesis` (prefers a `hi-IN` voice and speaks Devanagari text) and a WebAudio beep.
-- **`js/storage.js` + `js/app.js`**: localStorage persistence, CSV export and UI wiring. An **optional** Gemini fallback runs only if you paste your own key in Settings. The key is stored only in your browser and never committed, and the fallback only fills fields the rule parser left empty.
+- **`js/storage.js` + `js/i18n.js` + `js/app.js`**: UI strings for Hindi / Hinglish / English, localStorage persistence, CSV export and UI wiring. An **optional** Gemini fallback runs only if you paste your own key in Settings. The key is stored only in your browser and never committed, and the fallback only fills fields the rule parser left empty.
 
 ## Choices I made (and why)
 
@@ -138,7 +150,7 @@ Repo **Settings → Pages → Build and deployment → Source: Deploy from a bra
 
 ```
 index.html  css/style.css
-js/app.js  js/parser.js  js/validate.js  js/flow.js  js/speech.js  js/storage.js
+js/app.js  js/parser.js  js/validate.js  js/flow.js  js/speech.js  js/storage.js  js/i18n.js
 tests/parser.test.mjs   (51 cases, node:assert only)
 ```
 

@@ -1,6 +1,8 @@
 // Thin wrappers around the Web Speech API (recognition + synthesis) and a WebAudio beep.
 // Everything is feature-detected so the page still loads (and demo mode still runs) without them.
 
+import { getLang, pick, LANGS } from './i18n.js';
+
 const SR = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
 export const hasRecognition = !!SR;
 export const hasTTS = typeof window !== 'undefined' && 'speechSynthesis' in window;
@@ -9,19 +11,30 @@ const FAST = typeof location !== 'undefined' && /[?&]fast\b/.test(location.searc
 let voice = null;
 let hindi = false;
 
-/** Pick a hi-IN voice if the device has one; otherwise any voice (Hinglish text is used then). */
+/**
+ * Choose a voice for the current UI language.
+ * Hindi / Hinglish → a hi-IN voice (reads Devanagari), English → an en-IN voice.
+ * Without a Hindi voice, Hindi modes fall back to the Hinglish text with any voice.
+ */
 export function initVoices() {
   if (!hasTTS) return Promise.resolve(null);
-  const pick = () => {
+  const choose = () => {
     const vs = speechSynthesis.getVoices();
-    const hi = vs.find((v) => v.lang === 'hi-IN' && /google/i.test(v.name)) || vs.find((v) => v.lang === 'hi-IN') || vs.find((v) => /^hi/i.test(v.lang));
-    voice = hi || vs.find((v) => v.lang === 'en-IN') || vs.find((v) => v.default) || vs[0] || null;
-    hindi = !!hi;
+    const norm = (l) => String(l || '').replace('_', '-');
+    const find = (re) => vs.find((v) => re.test(norm(v.lang)) && /google/i.test(v.name)) || vs.find((v) => re.test(norm(v.lang)));
+    if (getLang() === 'en') {
+      voice = find(/^en-IN/i) || find(/^en-GB/i) || find(/^en/i) || vs[0] || null;
+      hindi = false;
+    } else {
+      const hi = find(/^hi/i);
+      voice = hi || find(/^en-IN/i) || vs.find((v) => v.default) || vs[0] || null;
+      hindi = !!hi;
+    }
     return voice;
   };
-  if (speechSynthesis.getVoices().length) return Promise.resolve(pick());
+  if (speechSynthesis.getVoices().length) return Promise.resolve(choose());
   return new Promise((resolve) => {
-    const done = () => resolve(pick());
+    const done = () => resolve(choose());
     speechSynthesis.addEventListener('voiceschanged', done, { once: true });
     setTimeout(done, 1500);
   });
@@ -36,7 +49,9 @@ let keep = null; // Chrome GC workaround: keep a reference to the live utterance
  * Resolves 'done' when finished, or 'interrupted' if cancelSpeech() cut it off.
  */
 export function speak(msg) {
-  const text = typeof msg === 'string' ? msg : (hindi && msg.hi) || msg.en || msg.hi;
+  const l = getLang();
+  // Hindi + Hinglish modes speak Devanagari with a Hindi voice (Hindi voices mangle Roman text)
+  const text = typeof msg === 'string' ? msg : l === 'en' ? pick(msg, 'en') : hindi ? msg.hi || msg.en : msg.en || msg.hi;
   if (!text) return Promise.resolve('done');
   if (!hasTTS || FAST) {
     // no voice: show the text for a reading-length pause (still interruptible)
@@ -49,7 +64,7 @@ export function speak(msg) {
   return new Promise((resolve) => {
     const u = new SpeechSynthesisUtterance(text);
     if (voice) u.voice = voice;
-    u.lang = voice?.lang || 'hi-IN';
+    u.lang = voice?.lang || (l === 'en' ? 'en-IN' : 'hi-IN');
     u.rate = 0.95;
     let finished = false;
     const finish = (how = 'done') => {
@@ -110,7 +125,7 @@ let rec = null;
  */
 const IS_ANDROID = typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent);
 
-export function listen({ onInterim, lang = 'hi-IN', maxMs = 25000, pauseMs = 2200, firstMs = 9000 } = {}) {
+export function listen({ onInterim, lang = LANGS[getLang()].speech, maxMs = 25000, pauseMs = 2200, firstMs = 9000 } = {}) {
   if (!SR) return Promise.reject(new Error('no-recognition'));
   return new Promise((resolve, reject) => {
     const r = new SR();

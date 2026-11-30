@@ -1,19 +1,66 @@
-// UI wiring: tabs, mic button, demo mode, supervisor list, CSV, optional Gemini fallback.
-import { VisitFlow, S } from './flow.js';
+// UI wiring: language picker, tabs, mic, demo, supervisor list, CSV, optional Gemini fallback.
+import { VisitFlow, S, COMPLAINT_HI, COMPLAINT_EN } from './flow.js';
 import { detectIntent, extractFields } from './parser.js';
+import { FLAG_TEXT, FLAG_EN } from './validate.js';
 import * as speech from './speech.js';
 import { loadVisits, saveVisit, clearVisits, sortForSupervisor, toCSV } from './storage.js';
+import { LANGS, getLang, setLang, hasChosenLang, pick, t, sub, stateText, visitTypeText } from './i18n.js';
 
 const $ = (s) => document.querySelector(s);
 const FAST = /[?&]fast\b/.test(location.search);
 const wait = (ms) => new Promise((r) => setTimeout(r, FAST ? Math.min(ms, 20) : ms));
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 const el = {
   mic: $('#mic'), status: $('#status'), chip: $('#stateChip'), banner: $('#banner'),
-  promptBox: $('#promptBox'), promptHi: $('#promptHi'), promptEn: $('#promptEn'),
+  promptBox: $('#promptBox'), promptMain: $('#promptMain'), promptSub: $('#promptSub'),
   transcriptBox: $('#transcriptBox'), transcript: $('#transcript'),
   flags: $('#flags'), saved: $('#savedMark'), demoBtn: $('#demoBtn'), stopBtn: $('#stopBtn'), demoTitle: $('#demoTitle'),
 };
+
+// ---------------- language ----------------
+function applyTexts() {
+  const l = getLang();
+  document.documentElement.lang = LANGS[l].htmlLang;
+  document.querySelectorAll('[data-t]').forEach((n) => {
+    const key = n.dataset.t;
+    const s = n.hasAttribute('data-sub') ? sub(key) : null;
+    n.innerHTML = esc(t(key)) + (s ? ` <small>${esc(s)}</small>` : '');
+  });
+  $('#langName').textContent = LANGS[l].label;
+  $('#typeInput').placeholder = t('typePh');
+  setMicMode(null);
+  renderRecord(currentRecord);
+  updateCount();
+  if (!$('#panel-sup').hidden) renderSupervisor();
+  if (lastPrompt) showPrompt(lastPrompt);
+  if (!speech.hasRecognition) showBanner(t('noRec'), getLang() === 'en' ? '' : t('noRec', 'en'));
+  speech.initVoices().then(showVoiceInfo);
+}
+
+function openLangPicker() {
+  const cur = hasChosenLang() ? getLang() : null;
+  $('#lpOptions').innerHTML = Object.entries(LANGS).map(([k, v]) => `
+    <button class="lp-opt ${k === cur ? 'current' : ''}" data-lang="${k}">
+      <span class="lp-badge">${k === 'hi' ? 'अ' : k === 'hl' ? 'Aa' : 'A'}</span>
+      <span><b>${esc(v.label)}</b><em>${esc(v.sub)} · “${esc(v.sample)}”</em></span>
+      ${k === cur ? '<span class="check">✓</span>' : ''}
+    </button>`).join('');
+  $('#lpHint').textContent = cur ? t('chooseLangSub') : 'बाद में ऊपर 🌐 से बदल सकते हैं · You can change it later with 🌐 at the top';
+  $('#langPicker').hidden = false;
+  $('#lpOptions button')?.focus();
+}
+$('#lpOptions').onclick = (e) => {
+  const b = e.target.closest('[data-lang]');
+  if (!b) return;
+  if (running) stopAll();
+  setLang(b.dataset.lang);
+  $('#langPicker').hidden = true;
+  applyTexts();
+};
+$('#langPicker').onclick = (e) => { if (e.target.id === 'langPicker' && hasChosenLang()) $('#langPicker').hidden = true; };
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && hasChosenLang()) $('#langPicker').hidden = true; });
+$('#langBtn').onclick = openLangPicker;
 
 // ---------------- tabs ----------------
 function showTab(which) {
@@ -31,61 +78,65 @@ $('#tab-visit').onclick = () => showTab('visit');
 $('#tab-sup').onclick = () => showTab('sup');
 
 // ---------------- status ----------------
-const STATE_TEXT = {
-  IDLE: ['माइक दबाएँ या “नया विज़िट” बोलिए', 'Tap the mic to start a visit'],
-  LISTENING_VISIT: ['विज़िट बोलिए', 'Say the visit'],
-  PARSING: ['समझ रही हूँ…', 'Understanding…'],
-  ASK_FIELD: ['एक जानकारी चाहिए', 'One field needed'],
-  READBACK: ['पढ़कर सुना रही हूँ', 'Reading back'],
-  AWAIT_CONFIRM: ['सही है? हाँ / नहीं बोलिए', 'Confirm: say haan / nahi, or correct a field'],
-  CORRECTION: ['सुधार हो रहा है', 'Correcting'],
-  FLAGS: ['खतरे के लक्षण', 'Danger signs'],
-  SAVED: ['सेव हो गया', 'Saved'],
-};
 let flowState = S.IDLE;
-function setStatus(hi, en) {
-  el.status.innerHTML = `${hi}<small>${en}</small>`;
+function setStatus(main, small) {
+  el.status.innerHTML = esc(main) + (small ? `<small>${esc(small)}</small>` : '');
 }
 function setMicMode(mode) {
   el.mic.classList.toggle('listening', mode === 'listening');
   el.mic.classList.toggle('speaking', mode === 'speaking');
-  if (mode === 'listening') setStatus('🎙️ बोलिए… सुन रही हूँ', 'Listening — speak now (tap to finish)');
-  else if (mode === 'speaking') setStatus('🔊 बोल रही हूँ…', 'Speaking — tap mic to interrupt');
-  else setStatus(...(STATE_TEXT[flowState] || STATE_TEXT.IDLE));
+  if (mode === 'listening') setStatus(t('listening'), t('listeningSub'));
+  else if (mode === 'speaking') setStatus(t('speaking'), t('speakingSub'));
+  else setStatus(...stateText(flowState));
+}
+function showPrompt(msg) {
+  lastPrompt = msg;
+  el.promptBox.hidden = false;
+  el.promptMain.textContent = pick(msg);
+  el.promptSub.textContent = getLang() === 'hi' && msg.en ? msg.en : '';
 }
 
 // ---------------- record card ----------------
-const VT = { ANC: 'गर्भावस्था (ANC)', PNC: 'प्रसव के बाद (PNC)', CHILD: 'बच्चा (Child)' };
+const complaintText = (c) => ({ hi: COMPLAINT_HI, en: COMPLAINT_EN }[getLang()]?.[c] || c);
+const flagText = (f) => ({ hi: FLAG_TEXT, en: FLAG_EN }[getLang()]?.[f] || f);
 function fieldText(r, f) {
+  const l = getLang();
   switch (f) {
     case 'beneficiary_name': return r.beneficiary_name;
-    case 'visit_type': return r.visit_type && VT[r.visit_type];
-    case 'gestation_months': return r.gestation_months != null ? `${r.gestation_months} महीने` : null;
+    case 'visit_type': return r.visit_type && visitTypeText(r.visit_type);
+    case 'gestation_months': return r.gestation_months != null ? `${r.gestation_months} ${{ hi: 'महीने', hl: 'mahine', en: 'months' }[l]}` : null;
     case 'bp': return r.bp_systolic != null ? `${r.bp_systolic}/${r.bp_diastolic ?? '?'}` : null;
     case 'weight_kg': return r.weight_kg != null ? `${r.weight_kg} kg` : null;
     case 'hb_g_dl': return r.hb_g_dl != null ? `${r.hb_g_dl} g/dL` : null;
-    case 'ifa_taken': return r.ifa_taken == null ? null : r.ifa_taken ? '✅ ली (Yes)' : '❌ नहीं ली (No)';
-    case 'complaints': return r.complaints?.length ? r.complaints.join(', ') : null;
+    case 'ifa_taken':
+      if (r.ifa_taken == null) return null;
+      return r.ifa_taken ? `✓ ${{ hi: 'ली', hl: 'Li', en: 'Taken' }[l]}` : `✗ ${{ hi: 'नहीं ली', hl: 'Nahi li', en: 'Not taken' }[l]}`;
+    case 'complaints': return r.complaints?.length ? r.complaints.map(complaintText).join(', ') : null;
     default: return null;
   }
 }
+const EMPTY = { complaints: [], flags: [] };
+let currentRecord = EMPTY;
+let lastPrompt = null;
 let lastShown = {};
 function renderRecord(r) {
-  document.querySelectorAll('.fields .row').forEach((row) => {
-    const f = row.dataset.field;
+  currentRecord = r;
+  document.querySelectorAll('.tile').forEach((tile) => {
+    const f = tile.dataset.field;
     const v = fieldText(r, f);
-    const dd = row.querySelector('dd');
     const txt = v ?? '—';
-    row.classList.toggle('changed', lastShown[f] !== undefined && lastShown[f] !== '—' && lastShown[f] !== txt);
-    dd.textContent = txt;
-    lastShown[f] = txt;
-    row.classList.toggle('filled', v != null);
+    // green = changed by a correction (same language, value differs)
+    tile.classList.toggle('changed', lastShown[f] !== undefined && lastShown[f].lang === getLang() && lastShown[f].txt !== '—' && lastShown[f].txt !== txt);
+    tile.querySelector('.tv').textContent = txt;
+    lastShown[f] = { txt, lang: getLang() };
+    tile.classList.toggle('filled', v != null);
   });
-  el.flags.innerHTML = (r.flags || []).map((f) => `<span class="badge">⚠️ ${esc(f)}</span>`).join('');
+  el.flags.innerHTML = (r.flags || []).map((f) => `<span class="badge">⚠ ${esc(flagText(f))}</span>`).join('');
 }
 function resetCard() {
   lastShown = {};
-  renderRecord({ complaints: [], flags: [] });
+  lastPrompt = null;
+  renderRecord(EMPTY);
   el.saved.hidden = true;
   el.promptBox.hidden = true;
   el.transcriptBox.hidden = true;
@@ -95,13 +146,12 @@ function highlight(field) {
   if (!field) return;
   const node = document.querySelector(`[data-field="${field}"]`);
   node?.classList.add('reading');
-  node?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  if (window.innerWidth < 900) node?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 function markAsking(field) {
   document.querySelectorAll('.asking').forEach((n) => n.classList.remove('asking'));
-  if (field) document.querySelector(`.row[data-field="${field}"]`)?.classList.add('asking');
+  if (field) document.querySelector(`.tile[data-field="${field}"]`)?.classList.add('asking');
 }
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 // ---------------- listening sources ----------------
 let demoRunning = false;
@@ -109,25 +159,26 @@ let demoQueue = [];
 let typingMode = false;
 let typedResolver = null;
 let injected = null;
+let pendingTyped = null;
 
 async function demoListen() {
-  const t = demoQueue.length ? demoQueue.shift() : 'haan';
+  const text = demoQueue.length ? demoQueue.shift() : pick({ hi: 'हाँ', en: 'haan', eng: 'yes' });
   setMicMode('listening');
   speech.beep('start');
   el.transcriptBox.hidden = false;
   el.transcript.textContent = '';
   await wait(350);
-  const step = Math.max(1, Math.ceil(t.length / 45));
-  for (let i = 0; i <= t.length; i += step) {
+  const step = Math.max(1, Math.ceil(text.length / 45));
+  for (let i = 0; i <= text.length; i += step) {
     if (!demoRunning) break;
-    el.transcript.textContent = t.slice(0, i);
+    el.transcript.textContent = text.slice(0, i);
     await wait(28);
   }
-  el.transcript.textContent = t;
+  el.transcript.textContent = text;
   await wait(250);
   speech.beep('stop');
   setMicMode(null);
-  return t;
+  return text;
 }
 
 async function liveListen() {
@@ -135,12 +186,12 @@ async function liveListen() {
   el.transcriptBox.hidden = false;
   el.transcript.textContent = '…';
   try {
-    const t = await speech.listen({ onInterim: (x) => { el.transcript.textContent = x; } });
+    const text = await speech.listen({ onInterim: (x) => { el.transcript.textContent = x; } });
     if (injected != null) { const x = injected; injected = null; return x; }
-    return t;
+    return text;
   } catch (e) {
     if (e.message === 'mic-denied') {
-      showBanner('🎙️ माइक की अनुमति नहीं मिली। ब्राउज़र में माइक “Allow” करें।', 'Microphone permission was denied. Allow the mic in the browser, or use Demo mode.');
+      showBanner(t('micDenied'), getLang() === 'en' ? '' : t('micDenied', 'en'));
       flow.abort();
     }
     return '';
@@ -149,13 +200,13 @@ async function liveListen() {
   }
 }
 
-let pendingTyped = null;
 function typedListen() {
-  if (pendingTyped != null) { const t = pendingTyped; pendingTyped = null; return Promise.resolve(t); }
+  if (pendingTyped != null) { const x = pendingTyped; pendingTyped = null; return Promise.resolve(x); }
   setMicMode('listening');
-  setStatus('⌨️ नीचे लिखिए', 'Type the reply in Settings → “Try typing”');
+  setStatus(t('typing'), '');
+  $('#typeInput').focus();
   return new Promise((res) => {
-    typedResolver = (t) => { typedResolver = null; setMicMode(null); res(t); };
+    typedResolver = (x) => { typedResolver = null; setMicMode(null); res(x); };
   });
 }
 
@@ -177,9 +228,9 @@ async function geminiEnhance(rec, text) {
   const known = ['gestation_months', 'bp_systolic', 'weight_kg', 'hb_g_dl', 'ifa_taken'].filter((k) => rec[k] != null).length + (rec.complaints.length ? 1 : 0);
   if (known >= 2 || text.length < 8) return rec; // rule parser was good enough
   const model = lsGet(GEM_MODEL) || 'gemini-2.5-flash';
-  const prompt = `Extract an Indian ASHA home-visit record from this Hindi/Hinglish speech. Return ONLY JSON with keys beneficiary_name (string|null), visit_type ("ANC"|"PNC"|"CHILD"|null), gestation_months, bp_systolic, bp_diastolic, weight_kg, hb_g_dl (numbers|null), ifa_taken (true|false|null), complaints (array of short Hinglish strings). Only fill what was said; never guess; unknown = null.\nSpeech: ${JSON.stringify(text)}`;
+  const prompt = `Extract an Indian ASHA home-visit record from this Hindi/Hinglish/English speech. Return ONLY JSON with keys beneficiary_name (string|null), visit_type ("ANC"|"PNC"|"CHILD"|null), gestation_months, bp_systolic, bp_diastolic, weight_kg, hb_g_dl (numbers|null), ifa_taken (true|false|null), complaints (array of short Hinglish strings like "sar dard", "bukhar"). Only fill what was said; never guess; unknown = null.\nSpeech: ${JSON.stringify(text)}`;
   try {
-    setStatus('🤖 Gemini से मदद…', 'Asking optional Gemini fallback');
+    setStatus('Gemini…', '');
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
@@ -209,9 +260,7 @@ async function geminiEnhance(rec, text) {
 // ---------------- flow ----------------
 const io = {
   async speak(msg) {
-    el.promptBox.hidden = false;
-    el.promptHi.textContent = msg.hi || msg.en;
-    el.promptEn.textContent = msg.hi ? msg.en : '';
+    showPrompt(msg);
     setMicMode('speaking');
     try { return await speech.speak(msg); } finally { setMicMode(null); }
   },
@@ -224,13 +273,13 @@ const io = {
   },
   onRecord: renderRecord,
   onHighlight: (f) => { highlight(f); el.flags.classList.toggle('reading', f === 'flags'); },
-  onTranscript: (t) => { el.transcriptBox.hidden = false; el.transcript.textContent = t || '(…)'; },
+  onTranscript: (x) => { el.transcriptBox.hidden = false; el.transcript.textContent = x || '(…)'; },
   onAsk: markAsking,
   async save(rec) {
     try {
       saveVisit(rec);
     } catch (e) {
-      showBanner('⚠️ सेव नहीं हुआ — फ़ोन की स्टोरेज भरी है या प्राइवेट मोड है।', `Could not save on this device (${e.name}). Free up storage or leave private browsing.`);
+      showBanner(t('saveFail'), `${e.name}`);
       throw e;
     }
     updateCount();
@@ -240,77 +289,85 @@ const io = {
 const flow = new VisitFlow(io);
 let running = false;
 
-async function runOne() {
-  resetCard();
-  return flow.run();
+function setRunning(on) {
+  running = on;
+  el.stopBtn.hidden = !on;
+  el.demoBtn.hidden = on;
 }
 
 async function startLive() {
   if (running) return;
-  running = true;
-  el.stopBtn.hidden = false;
-  el.demoBtn.disabled = true;
+  setRunning(true);
   try {
-    // after each saved visit, listen once for "naya visit" to chain the next one hands-free
+    // after each saved visit, listen once for "naya visit" / "new visit" to chain the next one hands-free
     for (;;) {
-      const rec = await runOne();
+      resetCard();
+      const rec = await flow.run();
       if (!rec || typingMode || !speech.hasRecognition) break;
-      setStatus('अगला? “नया विज़िट” बोलिए', 'Say “naya visit” for the next one');
-      const t = await liveListen();
-      if (detectIntent(t) !== 'new') break;
+      setStatus(t('next'), '');
+      const x = await liveListen();
+      if (detectIntent(x) !== 'new') break;
     }
+  } catch (e) {
+    console.error(e);
   } finally {
-    running = false;
+    setRunning(false);
     typingMode = false;
-    el.stopBtn.hidden = true;
-    el.demoBtn.disabled = false;
     flowState = S.IDLE;
     setMicMode(null);
   }
 }
 
-// ---------------- demo ----------------
-const DEMO = [
-  {
-    title: '1/3 · सामान्य विज़िट · Normal visit (Devanagari speech)',
-    lines: ['सुनीता देवी, सात महीने, बीपी 120 बाय 80, वजन 55 किलो, एचबी साढ़े दस, आयरन की गोली ले रही है', 'हाँ, सही है'],
-  },
-  {
-    title: '2/3 · BP गलत सुना → आवाज़ से सुधार → खतरा · BP misheard, corrected by voice, danger flag',
-    lines: ['Rekha, aath mahine, BP ek sau tees by assi, wajan saath kilo, iron ki goli nahi li, sar dard aur sujan', 'nahi, BP ek sau chalees by nabbe', 'haan sahi hai'],
-  },
-  {
-    title: '3/3 · नाम छूट गया → ऐप पूछता है · Name missing, app asks for it',
-    lines: ['saat mahine, BP ek sau das by sattar, wajan baavan kilo, hb gyarah, iron ki goli kha li', 'Meena Kumari', 'theek hai, save karo'],
-  },
+// ---------------- demo (scripted, same parser + flow, real speech output) ----------------
+const DEMO_TITLES = [
+  ['सामान्य विज़िट', 'Normal visit', 'Normal visit'],
+  ['BP गलत सुना → आवाज़ से सुधार → खतरे की चेतावनी', 'BP galat suna → awaaz se sudhaar → khatre ki chetavni', 'BP misheard → corrected by voice → danger alert'],
+  ['नाम छूट गया → ऐप नाम पूछता है', 'Naam chhoot gaya → app naam poochhta hai', 'Name missing → the app asks for it'],
 ];
+const DEMO = {
+  hi: [
+    ['सुनीता देवी, सात महीने, बीपी 120 बाय 80, वजन 55 किलो, एचबी साढ़े दस, आयरन की गोली ले रही है', 'हाँ, सही है'],
+    ['रेखा, आठ महीने, बीपी एक सौ तीस बाय अस्सी, वजन साठ किलो, आयरन की गोली नहीं ली, सिर दर्द और सूजन', 'नहीं, बीपी एक सौ चालीस बाय नब्बे', 'हाँ सही है'],
+    ['सात महीने, बीपी एक सौ दस बाय सत्तर, वजन बावन किलो, एचबी ग्यारह, आयरन की गोली खा ली', 'मीना कुमारी', 'ठीक है, सेव करो'],
+  ],
+  hl: [
+    ['Sunita Devi, saat mahine, BP 120 by 80, wajan pachpan kilo, Hb saadhe das, iron ki goli le rahi hai', 'haan, sahi hai'],
+    ['Rekha, aath mahine, BP ek sau tees by assi, wajan saath kilo, iron ki goli nahi li, sar dard aur sujan', 'nahi, BP ek sau chalees by nabbe', 'haan sahi hai'],
+    ['saat mahine, BP ek sau das by sattar, wajan baavan kilo, hb gyarah, iron ki goli kha li', 'Meena Kumari', 'theek hai, save karo'],
+  ],
+  en: [
+    ['Sunita Devi, seven months, BP 120 by 80, weight fifty five kilos, Hb ten point five, iron tablets taken', 'yes, correct'],
+    ['Rekha, eight months, BP one thirty by eighty, weight sixty kilos, iron tablets not taken, headache and swelling', 'no, BP one forty by ninety', 'yes, that is correct'],
+    ['seven months, BP one ten by seventy, weight fifty two kilos, Hb eleven, iron tablets taken', 'Meena Kumari', 'yes, save it'],
+  ],
+};
 
 async function runDemo() {
   if (running) return;
-  running = true;
+  setRunning(true);
   demoRunning = true;
-  el.demoBtn.hidden = true;
-  el.stopBtn.hidden = false;
   el.demoTitle.hidden = false;
+  const li = { hi: 0, hl: 1, en: 2 }[getLang()];
   try {
-    for (const v of DEMO) {
+    for (const [n, lines] of DEMO[getLang()].entries()) {
       if (!demoRunning) break;
-      el.demoTitle.textContent = `🎬 डेमो ${v.title}`;
-      demoQueue = [...v.lines];
-      await runOne();
+      el.demoTitle.textContent = `Demo ${n + 1}/3 · ${DEMO_TITLES[n][li]}`;
+      demoQueue = [...lines];
+      resetCard();
+      await flow.run();
       if (!demoRunning) break;
       await wait(1500);
     }
     if (demoRunning) {
-      el.demoTitle.textContent = '🎬 डेमो पूरा · Demo done — see the Supervisor tab';
+      el.demoTitle.textContent = t('demoDone');
       await wait(1200);
       showTab('sup');
     }
+  } catch (e) {
+    console.error(e);
   } finally {
-    running = false;
     demoRunning = false;
-    el.demoBtn.hidden = false;
-    el.stopBtn.hidden = true;
+    setRunning(false);
     flowState = S.IDLE;
     setMicMode(null);
   }
@@ -332,13 +389,14 @@ el.mic.onclick = () => {
   if (speech.isListening()) return speech.stopListening(); // finish speaking early
   if (running) return;
   if (!speech.hasRecognition) {
-    showBanner('इस ब्राउज़र में आवाज़ पहचान नहीं है — ऊपर “डेमो” दबाएँ, या सेटिंग्स में लिखकर आज़माएँ।', 'No speech recognition here — tap Demo, or type in Settings. Use Chrome / Edge for the mic.');
+    showBanner(t('noRec'), getLang() === 'en' ? '' : t('noRec', 'en'));
+    $('details.settings').open = true;
     return;
   }
   startLive();
 };
 
-// typed input (same flow, handy for judges without a mic)
+// typed input (same flow, handy without a mic)
 $('#typeForm').onsubmit = (e) => {
   e.preventDefault();
   const v = $('#typeInput').value.trim();
@@ -348,12 +406,8 @@ $('#typeForm').onsubmit = (e) => {
   if (speech.isListening()) { injected = v; return speech.stopListening(); }
   if (running) { pendingTyped = v; speech.cancelSpeech(); return; }
   typingMode = true;
-  const first = v;
-  // first typed line answers the opening question
-  const orig = io.listen;
-  let used = false;
-  io.listen = () => (used ? orig() : ((used = true), Promise.resolve(first)));
-  startLive().finally(() => { io.listen = orig; });
+  pendingTyped = v; // answers the opening question
+  startLive();
 };
 
 // ---------------- supervisor ----------------
@@ -363,29 +417,31 @@ function updateCount() {
 function renderSupervisor() {
   const list = sortForSupervisor(loadVisits());
   const flagged = list.filter((v) => v.flags?.length).length;
-  $('#supStats').innerHTML = `कुल ${list.length} विज़िट · <span style="color:var(--danger)">⚠️ ${flagged} high-risk</span><small>Total visits · red-flagged first</small>`;
+  $('#supStats').innerHTML = `<div class="stat"><b>${list.length}</b><span>${esc(t('total'))}</span></div>
+    <div class="stat risk"><b>${flagged}</b><span>⚠ ${esc(t('highRisk'))}</span></div>`;
   const ul = $('#visitList');
   if (!list.length) {
-    ul.innerHTML = '<li class="empty">अभी कोई विज़िट नहीं · No visits yet. Run the demo or record one.</li>';
+    ul.innerHTML = `<li class="empty">${esc(t('empty'))}</li>`;
     return;
   }
+  const loc = getLang() === 'en' ? 'en-IN' : 'hi-IN';
   ul.innerHTML = list.map((v) => {
     const d = new Date(v.createdAt);
     const meta = [
-      v.visit_type && `🏷️ ${v.visit_type}`,
-      v.gestation_months != null && `🤰 ${v.gestation_months} mo`,
+      v.visit_type && `🏷️ ${visitTypeText(v.visit_type)}`,
+      v.gestation_months != null && `🤰 ${fieldText(v, 'gestation_months')}`,
       `🩺 BP ${v.bp_systolic != null ? `${v.bp_systolic}/${v.bp_diastolic ?? '?'}` : '—'}`,
       v.weight_kg != null && `⚖️ ${v.weight_kg} kg`,
       v.hb_g_dl != null && `🩸 Hb ${v.hb_g_dl}`,
-      v.ifa_taken != null && `💊 IFA ${v.ifa_taken ? 'yes' : 'no'}`,
+      v.ifa_taken != null && `💊 ${fieldText(v, 'ifa_taken')}`,
     ].filter(Boolean).map((m) => `<span>${esc(m)}</span>`).join('');
-    const flags = (v.flags || []).map((f) => `<span class="badge">⚠️ ${esc(f)}</span>`).join('') ||
-      '<span class="badge ok">✓ सामान्य · normal</span>';
+    const flags = (v.flags || []).map((f) => `<span class="badge">⚠ ${esc(flagText(f))}</span>`).join('') ||
+      `<span class="badge ok">✓ ${esc(t('normal'))}</span>`;
     return `<li class="visit ${v.flags?.length ? 'flagged' : ''}">
-      <div class="v-top"><span class="v-name">${esc(v.beneficiary_name || '— नाम नहीं · no name —')}</span>
-      <span class="v-date">${d.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}${v.confirmed_by_voice ? ' · 🗣️✓' : ''}</span></div>
+      <div class="v-top"><span class="v-name">${esc(v.beneficiary_name || `— ${t('noName')} —`)}</span>
+      <span class="v-date">${esc(d.toLocaleString(loc, { dateStyle: 'medium', timeStyle: 'short' }))}${v.confirmed_by_voice ? ' · 🗣️✓' : ''}</span></div>
       <div class="v-meta">${meta}</div>
-      ${v.complaints?.length ? `<div class="muted">🤒 ${esc(v.complaints.join(', '))}</div>` : ''}
+      ${v.complaints?.length ? `<div class="muted">🤒 ${esc(v.complaints.map(complaintText).join(', '))}</div>` : ''}
       <div class="flags">${flags}</div></li>`;
   }).join('');
 }
@@ -400,16 +456,22 @@ $('#csvBtn').onclick = () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
 $('#clearBtn').onclick = () => {
-  if (!confirm('सारा डेमो डेटा मिटाएँ? Clear all saved visits on this device?')) return;
+  if (!confirm(t('clearConfirm'))) return;
   clearVisits();
   updateCount();
   renderSupervisor();
 };
 
 // ---------------- settings / banner / init ----------------
-function showBanner(hi, en) {
+function showBanner(main, small) {
   el.banner.hidden = false;
-  el.banner.innerHTML = `${hi}<small>${en}</small>`;
+  el.banner.innerHTML = esc(main) + (small ? `<small>${esc(small)}</small>` : '');
+}
+function showVoiceInfo() {
+  const v = speech.voiceInfo();
+  $('#voiceInfo').textContent = v.name
+    ? `🔊 ${v.name} (${v.lang})${getLang() !== 'en' && !v.hindi ? ` — ${t('voiceNoHindi')}` : ''}`
+    : t('voiceNone');
 }
 $('#gemKey').value = lsGet(GEM_KEY) ? '••••••••' : '';
 $('#gemModel').value = lsGet(GEM_MODEL) || 'gemini-2.5-flash';
@@ -426,18 +488,7 @@ $('#gemClear').onclick = () => {
   $('#gemKey').value = '';
 };
 
-if (!speech.hasRecognition) {
-  showBanner(
-    'इस ब्राउज़र में आवाज़ पहचान (Speech Recognition) उपलब्ध नहीं है। Chrome या Edge में खोलें — डेमो मोड फिर भी चलेगा।',
-    'Speech recognition is not available in this browser. Open in Chrome or Edge (desktop or Android). Demo mode still works.',
-  );
-}
-speech.initVoices().then(() => {
-  const v = speech.voiceInfo();
-  $('#voiceInfo').textContent = v.name
-    ? `आवाज़ · Voice: ${v.name} (${v.lang})${v.hindi ? '' : ' — no Hindi voice found, reading in Hinglish'}`
-    : 'No speech-synthesis voice found — prompts are shown on screen only.';
-});
-updateCount();
+applyTexts();
 resetCard();
-window.__bol = { flow, runDemo, loadVisits }; // handy for debugging / automated checks
+if (!hasChosenLang()) openLangPicker();
+window.__bol = { flow, runDemo, loadVisits, setLang: (l) => { setLang(l); applyTexts(); } }; // debugging / automated checks

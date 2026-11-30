@@ -5,25 +5,33 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0b3d5c" />
   <title>Bol-Register Lite</title>
-  <meta name="description" content="Voice-first visit register for ASHA and anganwadi workers — speak the visit in Hindi or Hinglish." />
+  <meta name="description" content="Voice-first visit register for ASHA and anganwadi workers — speak the visit in Hindi, Hinglish or English." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/style.css" />
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎙️</text></svg>" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='6' fill='%23e8590c'/><rect x='9' y='4' width='6' height='10' rx='3' fill='white'/><path d='M6.5 11a5.5 5.5 0 0 0 11 0M12 16.5V20' stroke='white' stroke-width='2' fill='none' stroke-linecap='round'/></svg>" />
 </head>
 <body>
   <header class="top">
-    <div class="brand">
-      <span class="logo" aria-hidden="true">🎙️</span>
-      <div>
-        <h1>बोल-रजिस्टर <small>Bol-Register Lite</small></h1>
-        <p class="tag">बोलिए, लिखने की ज़रूरत नहीं · Speak the visit, don't type it</p>
+    <div class="top-inner">
+      <div class="brand">
+        <span class="logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+        </span>
+        <div>
+          <h1><span data-t="appName">बोल-रजिस्टर</span> <span class="lite">Lite</span></h1>
+          <p class="tag" data-t="tagline"></p>
+        </div>
       </div>
+      <button id="langBtn" class="lang-btn" aria-haspopup="dialog" aria-label="Change language / भाषा बदलें">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        <span id="langName">हिन्दी</span>
+      </button>
     </div>
     <nav class="tabs" role="tablist">
-      <button role="tab" id="tab-visit" aria-selected="true" aria-controls="panel-visit" class="tab active">🏠 विज़िट<small>Visit</small></button>
-      <button role="tab" id="tab-sup" aria-selected="false" aria-controls="panel-sup" class="tab">📋 एएनएम<small>Supervisor <span id="count" class="count">0</span></small></button>
+      <button role="tab" id="tab-visit" aria-selected="true" aria-controls="panel-visit" class="tab active"><span data-t="tabVisit"></span></button>
+      <button role="tab" id="tab-sup" aria-selected="false" aria-controls="panel-sup" class="tab"><span data-t="tabSup"></span> <span id="count" class="count">0</span></button>
     </nav>
   </header>
 
@@ -31,63 +39,75 @@
 
   <main>
     <!-- VISIT TAB -->
-    <section id="panel-visit" role="tabpanel" aria-labelledby="tab-visit">
-      <div class="demo-bar">
-        <button id="demoBtn" class="btn demo">▶ डेमो चलाएँ <small>Run 3-visit demo</small></button>
-        <button id="stopBtn" class="btn stop" hidden>✋ रुको <small>Stop</small></button>
-      </div>
-      <div id="demoTitle" class="demo-title" hidden></div>
+    <section id="panel-visit" class="visit-grid" role="tabpanel" aria-labelledby="tab-visit">
+      <div class="col hero-col">
+        <div class="hero">
+          <div id="demoTitle" class="demo-title" hidden></div>
+          <button id="mic" class="mic" aria-label="Start visit / interrupt">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11.5" rx="3" fill="currentColor"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+          </button>
+          <div id="status" class="status"></div>
+          <div id="stateChip" class="state-chip">IDLE</div>
 
-      <div class="mic-wrap">
-        <button id="mic" class="mic" aria-label="Start visit / interrupt">
-          <span class="mic-icon" aria-hidden="true">🎙️</span>
-        </button>
-        <div id="status" class="status">माइक दबाएँ या “नया विज़िट” बोलिए<small>Tap the mic to start a visit</small></div>
-        <div id="stateChip" class="state-chip">IDLE</div>
+          <div class="bubble app" id="promptBox" hidden>
+            <span class="who" data-t="who_app"></span>
+            <span id="promptMain" class="msg"></span>
+            <small id="promptSub"></small>
+          </div>
+          <div class="bubble you" id="transcriptBox" hidden>
+            <span class="who" data-t="who_you"></span>
+            <span id="transcript" class="msg"></span>
+          </div>
+
+          <div class="hero-actions">
+            <button id="demoBtn" class="btn demo">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+              <span><span data-t="demo"></span><small data-t="demoSub"></small></span>
+            </button>
+            <button id="stopBtn" class="btn stop" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
+              <span data-t="stop"></span>
+            </button>
+          </div>
+        </div>
+
       </div>
 
-      <div class="bubble app" id="promptBox" hidden>
-        <span class="who">🔊 ऐप</span>
-        <span id="promptHi" class="hi"></span>
-        <small id="promptEn"></small>
-      </div>
-      <div class="bubble you" id="transcriptBox" hidden>
-        <span class="who">🗣️ आप</span>
-        <span id="transcript" class="hi"></span>
-      </div>
-
-      <article class="card" id="card" aria-live="polite">
-        <h2>विज़िट रिकॉर्ड <small>Visit record</small></h2>
-        <dl class="fields">
-          <div class="row" data-field="beneficiary_name"><dt><span>👩</span>नाम<small>Name</small></dt><dd>—</dd></div>
-          <div class="row" data-field="visit_type"><dt><span>🏷️</span>प्रकार<small>Visit type</small></dt><dd>—</dd></div>
-          <div class="row" data-field="gestation_months"><dt><span>🤰</span>महीने<small>Months pregnant</small></dt><dd>—</dd></div>
-          <div class="row" data-field="bp"><dt><span>🩺</span>बीपी<small>Blood pressure</small></dt><dd>—</dd></div>
-          <div class="row" data-field="weight_kg"><dt><span>⚖️</span>वजन<small>Weight</small></dt><dd>—</dd></div>
-          <div class="row" data-field="hb_g_dl"><dt><span>🩸</span>एचबी<small>Haemoglobin</small></dt><dd>—</dd></div>
-          <div class="row" data-field="ifa_taken"><dt><span>💊</span>आयरन गोली<small>IFA tablets</small></dt><dd>—</dd></div>
-          <div class="row" data-field="complaints"><dt><span>🤒</span>शिकायत<small>Complaints</small></dt><dd>—</dd></div>
-        </dl>
+      <article class="card record" id="card" aria-live="polite">
+        <div class="card-head">
+          <h2 data-t="record" data-sub></h2>
+          <span id="savedMark" class="saved" hidden>✓ <span data-t="saved"></span></span>
+        </div>
+        <div class="tiles">
+          <div class="tile wide" data-field="beneficiary_name"><div class="tl"><span class="ico">👩</span><span data-t="f_beneficiary_name" data-sub></span></div><div class="tv">—</div></div>
+          <div class="tile" data-field="gestation_months"><div class="tl"><span class="ico">🤰</span><span data-t="f_gestation_months" data-sub></span></div><div class="tv">—</div></div>
+          <div class="tile" data-field="visit_type"><div class="tl"><span class="ico">🏷️</span><span data-t="f_visit_type" data-sub></span></div><div class="tv">—</div></div>
+          <div class="tile" data-field="bp"><div class="tl"><span class="ico">🩺</span><span data-t="f_bp" data-sub></span></div><div class="tv">—</div></div>
+          <div class="tile" data-field="weight_kg"><div class="tl"><span class="ico">⚖️</span><span data-t="f_weight_kg" data-sub></span></div><div class="tv">—</div></div>
+          <div class="tile" data-field="hb_g_dl"><div class="tl"><span class="ico">🩸</span><span data-t="f_hb_g_dl" data-sub></span></div><div class="tv">—</div></div>
+          <div class="tile" data-field="ifa_taken"><div class="tl"><span class="ico">💊</span><span data-t="f_ifa_taken" data-sub></span></div><div class="tv">—</div></div>
+          <div class="tile wide" data-field="complaints"><div class="tl"><span class="ico">🤒</span><span data-t="f_complaints" data-sub></span></div><div class="tv">—</div></div>
+        </div>
         <div id="flags" class="flags" data-field="flags"></div>
-        <div id="savedMark" class="saved" hidden>✅ सेव हो गया · Saved</div>
       </article>
 
       <details class="settings">
-        <summary>⚙️ सेटिंग्स · Settings (optional)</summary>
-        <p id="voiceInfo" class="muted"></p>
-        <label>Gemini API key <small>(optional fallback extractor — stored only in this browser's localStorage and sent only to Google's Gemini API, only when the rule parser finds almost nothing)</small>
-          <input id="gemKey" type="password" autocomplete="off" placeholder="Not needed — the app works without it" />
-        </label>
-        <label>Gemini model <input id="gemModel" type="text" value="gemini-2.5-flash" /></label>
-        <div class="row-btns">
-          <button id="gemSave" class="btn small">Save</button>
-          <button id="gemClear" class="btn small ghost">Remove key</button>
-        </div>
-        <p class="muted">Try typing instead of speaking (uses the same flow):</p>
-        <form id="typeForm" class="type-form">
-          <input id="typeInput" type="text" placeholder="e.g. Sunita, saat mahine, BP 130 by 90" />
-          <button class="btn small">Send</button>
-        </form>
+          <summary><span data-t="settings"></span></summary>
+          <p class="muted" data-t="typeTry"></p>
+          <form id="typeForm" class="type-form">
+            <input id="typeInput" type="text" autocomplete="off" />
+            <button class="btn small" data-t="send"></button>
+          </form>
+          <label><span data-t="gemLabel"></span>
+            <small data-t="gemHelp"></small>
+            <input id="gemKey" type="password" autocomplete="off" placeholder="—" />
+          </label>
+          <label>Gemini model <input id="gemModel" type="text" value="gemini-2.5-flash" /></label>
+          <div class="row-btns">
+            <button id="gemSave" class="btn small" data-t="save"></button>
+            <button id="gemClear" class="btn small ghost" data-t="removeKey"></button>
+          </div>
+          <p id="voiceInfo" class="muted"></p>
       </details>
     </section>
 
@@ -96,15 +116,30 @@
       <div class="sup-head">
         <div id="supStats" class="sup-stats"></div>
         <div class="row-btns">
-          <button id="csvBtn" class="btn">⬇️ CSV <small>Export CSV</small></button>
-          <button id="clearBtn" class="btn ghost">🗑️ साफ़ करें <small>Clear demo data</small></button>
+          <button id="csvBtn" class="btn">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 20h14" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span data-t="csv"></span>
+          </button>
+          <button id="clearBtn" class="btn ghost" data-t="clear"></button>
         </div>
       </div>
       <ul id="visitList" class="visit-list"></ul>
     </section>
   </main>
 
-  <footer class="foot">No API keys needed · data stays on this device (localStorage) · MIT licensed</footer>
+  <footer class="foot" data-t="footer"></footer>
+
+  <!-- LANGUAGE PICKER -->
+  <div id="langPicker" class="overlay" role="dialog" aria-modal="true" aria-labelledby="lpTitle" hidden>
+    <div class="lp">
+      <span class="logo big" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+      </span>
+      <h2 id="lpTitle">भाषा चुनें <small>Choose your language</small></h2>
+      <div id="lpOptions" class="lp-options"></div>
+      <p class="muted" id="lpHint"></p>
+    </div>
+  </div>
 
   <script type="module" src="js/app.js"></script>
 </body>

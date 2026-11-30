@@ -42,6 +42,15 @@ export const FLAG_TEXT = {
   'tez sar dard (severe headache)': 'तेज़ सिर दर्द',
 };
 
+export const FLAG_EN = {
+  'BP zyada hai': 'High BP',
+  'khoon ki bahut kami': 'Severe anaemia',
+  'khoon aana (bleeding)': 'Bleeding',
+  'daure (fits)': 'Fits',
+  'dhundhla dikhna (blurred vision)': 'Blurred vision',
+  'tez sar dard (severe headache)': 'Severe headache',
+};
+
 const COMPLAINT_FLAGS = {
   'khoon aana': 'khoon aana (bleeding)',
   daure: 'daure (fits)',

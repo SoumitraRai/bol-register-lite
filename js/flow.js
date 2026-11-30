@@ -1,7 +1,7 @@
 // Conversation state machine. DOM-free: all I/O goes through the injected `io` object,
 // so the live mic path and the scripted demo run through exactly the same logic.
 import { parseVisit, parseCorrection, parseFieldAnswer, detectIntent, negatedComplaints, EMPTY_RECORD } from './parser.js';
-import { validate, computeFlags, FLAG_TEXT } from './validate.js';
+import { validate, computeFlags, FLAG_TEXT, FLAG_EN } from './validate.js';
 
 export const S = Object.freeze({
   IDLE: 'IDLE',
@@ -17,47 +17,54 @@ export const S = Object.freeze({
 
 // Every prompt has a Devanagari form (for a hi-IN voice) and a Hinglish form (screen + fallback voice).
 export const P = {
-  askVisit: { en: 'Boliye, kiske ghar aaye hain?', hi: 'बोलिए, किसके घर आए हैं?' },
-  unclear: { en: 'Awaaz saaf nahi aayi, phone thoda paas laakar dobara boliye.', hi: 'आवाज़ साफ़ नहीं आई, फ़ोन थोड़ा पास लाकर दोबारा बोलिए।' },
-  whichWrong: { en: 'Kaunsi jaankari galat hai? Jaise boliye: BP ek sau bees by assi.', hi: 'कौन सी जानकारी गलत है? जैसे बोलिए: बीपी एक सौ बीस बाय अस्सी।' },
-  notUnderstood: { en: 'Samajh nahi aaya. Main phir se padhti hoon.', hi: 'समझ नहीं आया। मैं फिर से पढ़ती हूँ।' },
-  yesNo: { en: 'Haan ya nahi boliye. Sahi hai?', hi: 'हाँ या नहीं बोलिए। सही है?' },
-  saved: { en: 'Visit save ho gaya.', hi: 'विज़िट सेव हो गया।' },
-  stopped: { en: 'Theek hai, ruk gaye.', hi: 'ठीक है, रुक गए।' },
-  noVoice: { en: 'Koi awaaz nahi aayi. Mic dabakar dobara shuru kijiye.', hi: 'कोई आवाज़ नहीं आई। माइक दबाकर दोबारा शुरू कीजिए।' },
-  leftBlank: { en: 'Theek hai, ise khaali chhod rahe hain.', hi: 'ठीक है, इसे खाली छोड़ रहे हैं।' },
-  sahiHai: { en: 'Sahi hai?', hi: 'सही है?' },
+  askVisit: { en: 'Boliye, kiske ghar aaye hain?', hi: 'बोलिए, किसके घर आए हैं?', eng: 'Tell me, whose home did you visit?' },
+  unclear: { en: 'Awaaz saaf nahi aayi, phone thoda paas laakar dobara boliye.', hi: 'आवाज़ साफ़ नहीं आई, फ़ोन थोड़ा पास लाकर दोबारा बोलिए।', eng: 'I couldn’t hear clearly. Please bring the phone closer and say it again.' },
+  whichWrong: { en: 'Kaunsi jaankari galat hai? Jaise boliye: BP ek sau bees by assi.', hi: 'कौन सी जानकारी गलत है? जैसे बोलिए: बीपी एक सौ बीस बाय अस्सी।', eng: 'Which detail is wrong? For example: BP one twenty by eighty.' },
+  notUnderstood: { en: 'Samajh nahi aaya. Main phir se padhti hoon.', hi: 'समझ नहीं आया। मैं फिर से पढ़ती हूँ।', eng: 'I didn’t understand. I’ll read it again.' },
+  yesNo: { en: 'Haan ya nahi boliye. Sahi hai?', hi: 'हाँ या नहीं बोलिए। सही है?', eng: 'Please say yes or no. Is this correct?' },
+  saved: { en: 'Visit save ho gaya.', hi: 'विज़िट सेव हो गया।', eng: 'Visit saved.' },
+  stopped: { en: 'Theek hai, ruk gaye.', hi: 'ठीक है, रुक गए।', eng: 'Okay, stopped.' },
+  noVoice: { en: 'Koi awaaz nahi aayi. Mic dabakar dobara shuru kijiye.', hi: 'कोई आवाज़ नहीं आई। माइक दबाकर दोबारा शुरू कीजिए।', eng: 'No voice heard. Tap the mic to start again.' },
+  leftBlank: { en: 'Theek hai, ise khaali chhod rahe hain.', hi: 'ठीक है, इसे खाली छोड़ रहे हैं।', eng: 'Okay, leaving this blank.' },
+  sahiHai: { en: 'Sahi hai?', hi: 'सही है?', eng: 'Is this correct?' },
 };
 
 export const ASK = {
   beneficiary_name: {
-    missing: { en: 'Mahila ka naam boliye.', hi: 'महिला का नाम बोलिए।' },
-    retry: { en: 'Naam dobara boliye.', hi: 'नाम दोबारा बोलिए।' },
+    missing: { en: 'Mahila ka naam boliye.', hi: 'महिला का नाम बोलिए।', eng: 'Please say the woman’s name.' },
+    retry: { en: 'Naam dobara boliye.', hi: 'नाम दोबारा बोलिए।', eng: 'Please say the name again.' },
   },
-  bp: { retry: { en: 'BP dobara boliye. Jaise: ek sau bees by assi.', hi: 'बीपी दोबारा बोलिए। जैसे: एक सौ बीस बाय अस्सी।' } },
-  gestation_months: { retry: { en: 'Kitne mahine? Dobara boliye.', hi: 'कितने महीने? दोबारा बोलिए।' } },
-  weight_kg: { retry: { en: 'Wajan dobara boliye.', hi: 'वजन दोबारा बोलिए।' } },
-  hb_g_dl: { retry: { en: 'Hb dobara boliye.', hi: 'एचबी दोबारा बोलिए।' } },
+  bp: { retry: { en: 'BP dobara boliye. Jaise: ek sau bees by assi.', hi: 'बीपी दोबारा बोलिए। जैसे: एक सौ बीस बाय अस्सी।', eng: 'Please say the BP again. For example: one twenty by eighty.' } },
+  gestation_months: { retry: { en: 'Kitne mahine? Dobara boliye.', hi: 'कितने महीने? दोबारा बोलिए।', eng: 'How many months? Please say it again.' } },
+  weight_kg: { retry: { en: 'Wajan dobara boliye.', hi: 'वजन दोबारा बोलिए।', eng: 'Please say the weight again.' } },
+  hb_g_dl: { retry: { en: 'Hb dobara boliye.', hi: 'एचबी दोबारा बोलिए।', eng: 'Please say the Hb again.' } },
 };
 
 // ---------- read-back text ----------
 
 const DIG_EN = ['shunya', 'ek', 'do', 'teen', 'char', 'paanch', 'chhe', 'saat', 'aath', 'nau'];
 const DIG_HI = ['शून्य', 'एक', 'दो', 'तीन', 'चार', 'पांच', 'छह', 'सात', 'आठ', 'नौ'];
+const DIG_ENG = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 
 /** 130 → {en:'ek-teen-shunya', hi:'एक, तीन, शून्य'}; 9.5 → 'nau point paanch'. */
 export function spellDigits(n) {
   const s = String(n);
   const en = [];
   const hi = [];
+  const eng = [];
   for (const ch of s) {
-    if (ch === '.') { en.push('point'); hi.push('दशमलव'); }
-    else if (/\d/.test(ch)) { en.push(DIG_EN[+ch]); hi.push(DIG_HI[+ch]); }
+    if (ch === '.') { en.push('point'); hi.push('दशमलव'); eng.push('point'); }
+    else if (/\d/.test(ch)) { en.push(DIG_EN[+ch]); hi.push(DIG_HI[+ch]); eng.push(DIG_ENG[+ch]); }
   }
-  return { en: en.join('-').replace(/-point-/g, ' point '), hi: hi.join(', ') };
+  const dash = (a) => a.join('-').replace(/-point-/g, ' point ');
+  return { en: dash(en), hi: hi.join(', '), eng: dash(eng) };
 }
 
-const COMPLAINT_HI = {
+export const COMPLAINT_EN = {
+  'sar dard': 'headache', 'tez sar dard': 'severe headache', 'pet dard': 'stomach pain', 'khoon aana': 'bleeding',
+  sujan: 'swelling', bukhar: 'fever', chakkar: 'dizziness', daure: 'fits', 'dhundhla dikhna': 'blurred vision',
+};
+export const COMPLAINT_HI = {
   'sar dard': 'सिर दर्द', 'tez sar dard': 'तेज़ सिर दर्द', 'pet dard': 'पेट दर्द', 'khoon aana': 'खून आना',
   sujan: 'सूजन', bukhar: 'बुखार', chakkar: 'चक्कर', daure: 'दौरे', 'dhundhla dikhna': 'धुंधला दिखना',
 };
@@ -69,41 +76,43 @@ const COMPLAINT_HI = {
 export function buildReadback(r, fields = null) {
   const want = (f) => !fields || fields.includes(f);
   const seg = [];
-  if (want('beneficiary_name') && r.beneficiary_name) seg.push({ field: 'beneficiary_name', en: `${r.beneficiary_name}.`, hi: `${r.beneficiary_name}।` });
+  if (want('beneficiary_name') && r.beneficiary_name) seg.push({ field: 'beneficiary_name', en: `${r.beneficiary_name}.`, hi: `${r.beneficiary_name}।`, eng: `${r.beneficiary_name}.` });
   if (want('visit_type') && r.visit_type && r.visit_type !== 'ANC') {
     seg.push(r.visit_type === 'PNC'
-      ? { field: 'visit_type', en: 'Prasav ke baad visit.', hi: 'प्रसव के बाद विज़िट।' }
-      : { field: 'visit_type', en: 'Bachche ka visit.', hi: 'बच्चे का विज़िट।' });
+      ? { field: 'visit_type', en: 'Prasav ke baad visit.', hi: 'प्रसव के बाद विज़िट।', eng: 'Visit after delivery.' }
+      : { field: 'visit_type', en: 'Bachche ka visit.', hi: 'बच्चे का विज़िट।', eng: 'Child visit.' });
   }
   if (want('gestation_months') && r.gestation_months != null) {
     const m = r.gestation_months;
     const en = Number.isInteger(m) && m < 10 ? DIG_EN[m] : spellDigits(m).en;
     const hi = Number.isInteger(m) && m < 10 ? DIG_HI[m] : spellDigits(m).hi;
-    seg.push({ field: 'gestation_months', en: `${en} mahine.`, hi: `${hi} महीने।` });
+    const eng = Number.isInteger(m) && m < 10 ? DIG_ENG[m] : spellDigits(m).eng;
+    seg.push({ field: 'gestation_months', en: `${en} mahine.`, hi: `${hi} महीने।`, eng: `${eng[0].toUpperCase()}${eng.slice(1)} months.` });
   }
   if (want('bp') && r.bp_systolic != null) {
     const a = spellDigits(r.bp_systolic);
-    const b = r.bp_diastolic != null ? spellDigits(r.bp_diastolic) : { en: '?', hi: '?' };
-    seg.push({ field: 'bp', en: `BP ${a.en} by ${b.en}.`, hi: `बीपी ${a.hi}, बाय, ${b.hi}।` });
+    const b = r.bp_diastolic != null ? spellDigits(r.bp_diastolic) : { en: '?', hi: '?', eng: '?' };
+    seg.push({ field: 'bp', en: `BP ${a.en} by ${b.en}.`, hi: `बीपी ${a.hi}, बाय, ${b.hi}।`, eng: `BP ${a.eng} by ${b.eng}.` });
   }
   if (want('weight_kg') && r.weight_kg != null) {
     const w = spellDigits(r.weight_kg);
-    seg.push({ field: 'weight_kg', en: `Wajan ${w.en} kilo.`, hi: `वजन ${w.hi} किलो।` });
+    seg.push({ field: 'weight_kg', en: `Wajan ${w.en} kilo.`, hi: `वजन ${w.hi} किलो।`, eng: `Weight ${w.eng} kilos.` });
   }
   if (want('hb_g_dl') && r.hb_g_dl != null) {
     const h = spellDigits(r.hb_g_dl);
-    seg.push({ field: 'hb_g_dl', en: `Hb ${h.en}.`, hi: `एचबी ${h.hi}।` });
+    seg.push({ field: 'hb_g_dl', en: `Hb ${h.en}.`, hi: `एचबी ${h.hi}।`, eng: `Hb ${h.eng}.` });
   }
   if (want('ifa_taken') && r.ifa_taken != null) {
     seg.push(r.ifa_taken
-      ? { field: 'ifa_taken', en: 'Iron li.', hi: 'आयरन की गोली ली।' }
-      : { field: 'ifa_taken', en: 'Iron nahi li.', hi: 'आयरन की गोली नहीं ली।' });
+      ? { field: 'ifa_taken', en: 'Iron li.', hi: 'आयरन की गोली ली।', eng: 'Iron tablets taken.' }
+      : { field: 'ifa_taken', en: 'Iron nahi li.', hi: 'आयरन की गोली नहीं ली।', eng: 'Iron tablets not taken.' });
   }
   if (want('complaints') && r.complaints?.length) {
     seg.push({
       field: 'complaints',
       en: `Shikayat: ${r.complaints.join(', ')}.`,
       hi: `शिकायत: ${r.complaints.map((c) => COMPLAINT_HI[c] || c).join(', ')}।`,
+      eng: `Complaints: ${r.complaints.map((c) => COMPLAINT_EN[c] || c).join(', ')}.`,
     });
   }
   seg.push({ field: null, ...P.sahiHai });
@@ -114,6 +123,7 @@ export function flagMessage(flags) {
   return {
     en: `Dhyan dijiye: ${flags.join(', ')}. ANM ko suchit kiya gaya hai.`,
     hi: `ध्यान दीजिए: ${flags.map((f) => FLAG_TEXT[f] || f).join(', ')}। एएनएम को सूचित किया गया है।`,
+    eng: `Attention: ${flags.map((f) => FLAG_EN[f] || f).join(', ')}. The ANM has been notified.`,
   };
 }
 
@@ -254,7 +264,7 @@ export class VisitFlow {
           if (!Object.keys(corr).length) { await this.say(P.notUnderstood); only = null; continue; }
         } else {
           only = []; // just ask "Sahi hai?" again
-          await this.say({ en: 'Haan ya nahi boliye.', hi: 'हाँ या नहीं बोलिए।' });
+          await this.say({ en: 'Haan ya nahi boliye.', hi: 'हाँ या नहीं बोलिए।', eng: 'Please say yes or no.' });
           continue;
         }
       }

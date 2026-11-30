@@ -263,13 +263,15 @@ const K = {
   up: set('upar', 'uper', 'oopar', 'ऊपर', 'उपर'),
   down: set('neeche', 'niche', 'nichay', 'नीचे', 'निचे'),
   weight: set('wajan', 'vajan', 'wazan', 'vazan', 'wajn', 'weight', 'वजन', 'वेट'),
-  kilo: set('kilo', 'kg', 'kilogram', 'kilograms', 'किलो', 'केजी', 'किलोग्राम'),
+  kilo: set('kilo', 'kilos', 'kgs', 'kg', 'kilogram', 'kilograms', 'किलो', 'केजी', 'किलोग्राम'),
   hb: set('hb', 'khoon', 'khun', 'खून'),
   bleedNext: set('aana', 'aa', 'aaya', 'aya', 'ana', 'beh', 'bah', 'bahna', 'aata', 'jana', 'आना', 'आ', 'आया', 'बह', 'बहना', 'आता', 'जाना'),
   ifa: set('iron', 'ifa', 'goli', 'goliyan', 'goliya', 'dawai', 'dawa', 'dava', 'davai', 'tablet', 'tablets', 'आयरन', 'गोली', 'गोलियां', 'दवाई', 'दवा', 'टेबलेट', 'टैबलेट'),
   neg: set('nahi', 'nahin', 'nai', 'nhi', 'na', 'no', 'not', 'band', 'nahee', 'नहीं', 'नही', 'ना', 'बंद', 'never'),
-  pos: set('li', 'le', 'liya', 'lee', 'leti', 'kha', 'khayi', 'khaayi', 'khai', 'khaa', 'khati', 'rahi', 'raha', 'haan', 'ha', 'yes', 'taken', 'takes', 'ली', 'ले', 'लिया', 'लेती', 'खा', 'खाई', 'खायी', 'खाती', 'रही', 'हां'),
+  pos: set('li', 'le', 'liya', 'lee', 'leti', 'kha', 'khayi', 'khaayi', 'khai', 'khaa', 'khati', 'rahi', 'raha', 'haan', 'ha', 'yes', 'taken', 'takes', 'taking', 'took', 'regularly', 'daily', 'ली', 'ले', 'लिया', 'लेती', 'खा', 'खाई', 'खायी', 'खाती', 'रही', 'हां'),
   name: set('naam', 'name', 'नाम'),
+  enNeg: set('not', 'no', 'never', 'stopped', 'isnt', 'didnt', 'doesnt'),
+  enPos: set('taking', 'took', 'takes', 'taken', 'having', 'eats', 'ate'),
   duration: set('ka', 'ki', 'ke', 'se', 'sey', 'pehle', 'pahle', 'का', 'की', 'के', 'से', 'पहले'),
   ifaStop: set('koi', 'aur', 'lekin', 'par', 'but', 'and', 'कोई', 'और', 'लेकिन', 'पर'),
   child: set('bachcha', 'baccha', 'bacha', 'bachche', 'bacche', 'bachchi', 'shishu', 'child', 'baby', 'newborn', 'navjaat', 'बच्चा', 'बच्चे', 'बच्ची', 'शिशु', 'नवजात'),
@@ -458,6 +460,12 @@ export function extractFields(text) {
       if ((isFieldWord(x.w) && !K.ifa.has(x.w)) || K.ifaStop.has(x.w)) break;
       if (K.neg.has(x.w)) { out.ifa_taken = false; break; }
       if (K.pos.has(x.w)) { out.ifa_taken = true; break; }
+    }
+    // English word order: "not taking iron tablets", "she takes IFA"
+    if (out.ifa_taken === undefined) {
+      const back = [items[i - 1], items[i - 2]].filter((x) => x && x.t === 'w').map((x) => x.w);
+      if (back.some((w) => K.enNeg.has(w))) out.ifa_taken = false;
+      else if (back.some((w) => K.enPos.has(w))) out.ifa_taken = true;
     }
   }
 
