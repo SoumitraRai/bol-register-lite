@@ -1,0 +1,8 @@
+# One command:  docker compose up
+# Then open http://localhost:8080 in Chrome (localhost counts as secure, so the mic works).
+services:
+  web:
+    build: .
+    ports:
+      - "8080:80"
+    restart: unless-stopped

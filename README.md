@@ -26,6 +26,14 @@ python3 -m http.server 8000
 ```
 
 Open **http://localhost:8000** in **Chrome or Edge** and allow the microphone.
+
+**Or with Docker (one command):**
+
+```bash
+docker compose up
+```
+
+Then open **http://localhost:8080** in Chrome. The image is plain `nginx:alpine` serving the static files, with no build step and no secrets.
 Or just open the live app: **https://soumitrarai.github.io/bol-register-lite/**
 
 - Press **▶ डेमो चलाएँ / Run demo** to watch 3 scripted visits play out with spoken read-back. No microphone is needed.
@@ -149,7 +157,7 @@ Repo **Settings → Pages → Build and deployment → Source: Deploy from a bra
 ## Files
 
 ```
-index.html  css/style.css
+index.html  css/style.css  Dockerfile  docker-compose.yml
 js/app.js  js/parser.js  js/validate.js  js/flow.js  js/speech.js  js/storage.js  js/i18n.js
 tests/parser.test.mjs   (51 cases, node:assert only)
 ```
