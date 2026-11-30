@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b3d5c" />
+  <title>Bol-Register Lite</title>
+  <meta name="description" content="Voice-first visit register for ASHA and anganwadi workers — speak the visit in Hindi or Hinglish." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎙️</text></svg>" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">🎙️</span>
+      <div>
+        <h1>बोल-रजिस्टर <small>Bol-Register Lite</small></h1>
+        <p class="tag">बोलिए, लिखने की ज़रूरत नहीं · Speak the visit, don't type it</p>
+      </div>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button role="tab" id="tab-visit" aria-selected="true" aria-controls="panel-visit" class="tab active">🏠 विज़िट<small>Visit</small></button>
+      <button role="tab" id="tab-sup" aria-selected="false" aria-controls="panel-sup" class="tab">📋 एएनएम<small>Supervisor <span id="count" class="count">0</span></small></button>
+    </nav>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <main>
+    <!-- VISIT TAB -->
+    <section id="panel-visit" role="tabpanel" aria-labelledby="tab-visit">
+      <div class="demo-bar">
+        <button id="demoBtn" class="btn demo">▶ डेमो चलाएँ <small>Run 3-visit demo</small></button>
+        <button id="stopBtn" class="btn stop" hidden>✋ रुको <small>Stop</small></button>
+      </div>
+      <div id="demoTitle" class="demo-title" hidden></div>
+
+      <div class="mic-wrap">
+        <button id="mic" class="mic" aria-label="Start visit / interrupt">
+          <span class="mic-icon" aria-hidden="true">🎙️</span>
+        </button>
+        <div id="status" class="status">माइक दबाएँ या “नया विज़िट” बोलिए<small>Tap the mic to start a visit</small></div>
+        <div id="stateChip" class="state-chip">IDLE</div>
+      </div>
+
+      <div class="bubble app" id="promptBox" hidden>
+        <span class="who">🔊 ऐप</span>
+        <span id="promptHi" class="hi"></span>
+        <small id="promptEn"></small>
+      </div>
+      <div class="bubble you" id="transcriptBox" hidden>
+        <span class="who">🗣️ आप</span>
+        <span id="transcript" class="hi"></span>
+      </div>
+
+      <article class="card" id="card" aria-live="polite">
+        <h2>विज़िट रिकॉर्ड <small>Visit record</small></h2>
+        <dl class="fields">
+          <div class="row" data-field="beneficiary_name"><dt><span>👩</span>नाम<small>Name</small></dt><dd>—</dd></div>
+          <div class="row" data-field="visit_type"><dt><span>🏷️</span>प्रकार<small>Visit type</small></dt><dd>—</dd></div>
+          <div class="row" data-field="gestation_months"><dt><span>🤰</span>महीने<small>Months pregnant</small></dt><dd>—</dd></div>
+          <div class="row" data-field="bp"><dt><span>🩺</span>बीपी<small>Blood pressure</small></dt><dd>—</dd></div>
+          <div class="row" data-field="weight_kg"><dt><span>⚖️</span>वजन<small>Weight</small></dt><dd>—</dd></div>
+          <div class="row" data-field="hb_g_dl"><dt><span>🩸</span>एचबी<small>Haemoglobin</small></dt><dd>—</dd></div>
+          <div class="row" data-field="ifa_taken"><dt><span>💊</span>आयरन गोली<small>IFA tablets</small></dt><dd>—</dd></div>
+          <div class="row" data-field="complaints"><dt><span>🤒</span>शिकायत<small>Complaints</small></dt><dd>—</dd></div>
+        </dl>
+        <div id="flags" class="flags" data-field="flags"></div>
+        <div id="savedMark" class="saved" hidden>✅ सेव हो गया · Saved</div>
+      </article>
+
+      <details class="settings">
+        <summary>⚙️ सेटिंग्स · Settings (optional)</summary>
+        <p id="voiceInfo" class="muted"></p>
+        <label>Gemini API key <small>(optional fallback extractor — stored only in this browser's localStorage, never sent anywhere else)</small>
+          <input id="gemKey" type="password" autocomplete="off" placeholder="Not needed — the app works without it" />
+        </label>
+        <label>Gemini model <input id="gemModel" type="text" value="gemini-2.5-flash" /></label>
+        <div class="row-btns">
+          <button id="gemSave" class="btn small">Save</button>
+          <button id="gemClear" class="btn small ghost">Remove key</button>
+        </div>
+        <p class="muted">Try typing instead of speaking (uses the same flow):</p>
+        <form id="typeForm" class="type-form">
+          <input id="typeInput" type="text" placeholder="e.g. Sunita, saat mahine, BP 130 by 90" />
+          <button class="btn small">Send</button>
+        </form>
+      </details>
+    </section>
+
+    <!-- SUPERVISOR TAB -->
+    <section id="panel-sup" role="tabpanel" aria-labelledby="tab-sup" hidden>
+      <div class="sup-head">
+        <div id="supStats" class="sup-stats"></div>
+        <div class="row-btns">
+          <button id="csvBtn" class="btn">⬇️ CSV <small>Export CSV</small></button>
+          <button id="clearBtn" class="btn ghost">🗑️ साफ़ करें <small>Clear demo data</small></button>
+        </div>
+      </div>
+      <ul id="visitList" class="visit-list"></ul>
+    </section>
+  </main>
+
+  <footer class="foot">No API keys needed · data stays on this device (localStorage) · MIT licensed</footer>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
